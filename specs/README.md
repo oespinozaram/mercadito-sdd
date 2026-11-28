@@ -1,0 +1,45 @@
+# Estado del producto: Mercadito Biker
+
+**Última actualización**: 2026-11-28
+
+Cada carpeta de `specs/` es una feature con su spec, plan, tareas y validación. Las reglas que
+aplican a todas están en [.specify/memory/constitution.md](../.specify/memory/constitution.md).
+
+## Features
+
+| # | Feature | Estado | Qué falta |
+|---|---------|--------|-----------|
+| [001](001-marketplace-ciclistas/spec.md) | Marketplace local de confianza para ciclistas | ✅ **Publicada.** Foto de la versión publicada en el commit `6de8f94` (2026-11-27) | — |
+| [002](002-gmail-rate-limiting/spec.md) | Envío de correo con Gmail y límite de peticiones | 🟡 **Implementada, sin publicar.** 47 de 48 tareas, todas las pruebas pasan. Aún sin commit | Validación manual con una cuenta de Gmail real (T048, ver [validation.md](002-gmail-rate-limiting/checklists/validation.md)), commit y publicación |
+
+## Qué hace hoy el producto
+
+**Publicado (001):**
+- Registro de ciclistas, mecánicos y tiendas, con zonas.
+- Publicación y búsqueda de piezas por zona, con precios en MXN.
+- Chat en tiempo real entre comprador y vendedor.
+- Estados de la publicación: apartada, vendida y cerrada.
+- Avales entre personas para desbloquear la publicación.
+- Calificaciones después de cada venta.
+- Promociones de publicaciones y de tiendas.
+- Reportes y panel de administración.
+- Recuperación de contraseña por correo.
+
+**Por publicar (002):**
+- El correo de recuperación se envía por Gmail con solo dos datos de configuración.
+- La API limita las peticiones, en preparación para un futuro cliente móvil.
+- Las acciones sensibles (inicio de sesión, recuperación y registro) tienen límites propios.
+- La IP de cada visitante ya no se puede falsificar.
+
+## Fuera de alcance por ahora
+
+Cliente móvil nativo, pagos en línea, envíos, notificaciones por correo (salvo la recuperación de
+contraseña), otros idiomas y monedas, y un panel para ver o ajustar los límites.
+
+## Pendientes conocidos
+
+- Para publicar la 002 hay que cambiar en `deploy/.env` las variables `SMTP_*` por `GMAIL_ADDRESS`
+  y `GMAIL_APP_PASSWORD`. Pasos en [deploy/README.md](../deploy/README.md#correo-con-gmail).
+- En un VPS con Caddy hay que configurar `TRUSTED_PROXIES` y `APP_BIND=127.0.0.1` (mismo README).
+- Deuda técnica: 44 archivos del frontend sin formato de Prettier, que ya estaban así en la 001.
+  `golangci-lint` no se ha ejecutado en esta máquina.

@@ -10,3 +10,6 @@ backend/internal/web/dist/*
 *.exe
 .DS_Store
 Thumbs.db
+*.log
+frontend/test-results/
+frontend/playwright-report/

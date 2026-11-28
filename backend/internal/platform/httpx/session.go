@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/mercadito-biker/backend/internal/platform/cache"
 	"github.com/mercadito-biker/backend/internal/platform/clock"
 	"gorm.io/gorm"
 )
@@ -206,17 +205,6 @@ func RequireCSRFHeader() gin.HandlerFunc {
 		}
 		if c.GetHeader(csrfHeader) != csrfValue {
 			Fail(c, Err("FORBIDDEN"))
-			return
-		}
-		c.Next()
-	}
-}
-
-// RateLimitIP limita intentos por IP (clave `rl:{name}:{ip}`).
-func RateLimitIP(ca *cache.Cache, name string, limit int, window time.Duration) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if ca.Hit(c.Request.Context(), "rl:"+name+":"+c.ClientIP(), limit, window) {
-			Fail(c, Err("RATE_LIMITED"))
 			return
 		}
 		c.Next()

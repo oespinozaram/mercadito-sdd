@@ -3,11 +3,20 @@ export class ApiError extends Error {
   status: number
   code: string
   fields: Record<string, string>
-  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}) {
+  /** Segundos que faltan para poder reintentar, solo en los 429 (contracts/rate-limits.md). */
+  retryAfter?: number
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fields: Record<string, string> = {},
+    retryAfter?: number,
+  ) {
     super(message)
     this.status = status
     this.code = code
     this.fields = fields
+    this.retryAfter = retryAfter
   }
 }
 
@@ -24,6 +33,7 @@ async function parse<T>(res: Response): Promise<T> {
       e?.code ?? 'INTERNAL',
       e?.message ?? 'Algo salió mal. Inténtalo de nuevo.',
       e?.fields ?? {},
+      typeof e?.retryAfter === 'number' ? e.retryAfter : undefined,
     )
   }
   return data as T

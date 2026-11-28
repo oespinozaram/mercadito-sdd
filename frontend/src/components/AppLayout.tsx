@@ -4,6 +4,7 @@ import { useRealtime, useUnreadCount } from '../features/chat/useChat'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { get } from '../api/client'
+import { RateLimitNotice } from './RateLimitNotice'
 
 interface Item {
   to: string
@@ -54,6 +55,8 @@ export function AppLayout() {
           </p>
         )}
       </header>
+
+      <RateLimitNotice />
 
       {!!pending.data?.length && (
         <p role="status" className="bg-brand-50 px-4 py-2 text-center text-sm text-brand-800">

@@ -35,7 +35,14 @@ type Service struct {
 	Zones    *zones.Service
 	AppURL   string
 	Sessions *httpx.Sessions
+	// ResetEmailPerHour limita en silencio las solicitudes de restablecimiento por correo (FR-011).
+	ResetEmailPerHour int
 }
+
+// normalizeEmail es la definición única de "correo normalizado" (data-model.md §2): la usan las
+// claves de los límites de login y de restablecimiento, para que no se puedan esquivar con
+// mayúsculas o espacios.
+func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
 type RiderInput struct {
 	Email       string `json:"email"`
@@ -57,7 +64,7 @@ type ShopInput struct {
 }
 
 func normEmail(e string) (string, error) {
-	e = strings.ToLower(strings.TrimSpace(e))
+	e = normalizeEmail(e)
 	a, err := mail.ParseAddress(e)
 	if err != nil || a.Address != e || !strings.Contains(e[strings.Index(e, "@"):], ".") {
 		return "", httpx.InvalidField("email", "Escribe un correo válido.")
@@ -181,7 +188,7 @@ func mapDup(err error) error {
 
 // Login valida las credenciales. Las cuentas suspendidas no pueden entrar (FR-049).
 func (s *Service) Login(ctx context.Context, email, password string) (uuid.UUID, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email = normalizeEmail(email)
 	var u struct {
 		ID           uuid.UUID
 		PasswordHash string

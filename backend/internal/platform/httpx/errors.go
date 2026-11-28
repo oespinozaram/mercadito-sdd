@@ -4,6 +4,7 @@ package httpx
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
@@ -44,18 +45,23 @@ var catalog = map[string]errDef{
 	"EMAIL_TAKEN":                {409, "Ese correo ya está registrado."},
 	"TOKEN_INVALID_OR_EXPIRED":   {400, "El enlace venció o ya se usó. Solicita uno nuevo."},
 	"RATE_LIMITED":               {429, "Demasiados intentos. Espera unos minutos e inténtalo de nuevo."},
+	"TOO_MANY_REQUESTS":          {429, "Estás haciendo demasiadas acciones muy rápido. Espera un momento e inténtalo de nuevo."},
 	"INTERNAL":                   {500, "Algo salió mal de nuestro lado. Inténtalo de nuevo."},
 }
 
 // Error es un error de aplicación con código del catálogo.
 type Error struct {
-	Code   string
-	Fields map[string]string
+	Code       string
+	Fields     map[string]string
+	RetryAfter int // segundos; si es mayor a 0 se envía como error.retryAfter y Retry-After
 }
 
 func (e *Error) Error() string { return e.Code }
 
 func Err(code string) *Error { return &Error{Code: code} }
+
+// RetryErr es un error de límite con el tiempo de espera en segundos (contracts/rate-limits.md).
+func RetryErr(code string, seconds int) *Error { return &Error{Code: code, RetryAfter: seconds} }
 
 func Invalid(fields map[string]string) *Error { return &Error{Code: "VALIDATION", Fields: fields} }
 
@@ -84,6 +90,10 @@ func Fail(c *gin.Context, err error) {
 	body := gin.H{"code": ae.Code, "message": def.Message}
 	if len(ae.Fields) > 0 {
 		body["fields"] = ae.Fields
+	}
+	if ae.RetryAfter > 0 {
+		body["retryAfter"] = ae.RetryAfter
+		c.Header("Retry-After", strconv.Itoa(ae.RetryAfter))
 	}
 	c.AbortWithStatusJSON(def.Status, gin.H{"error": body})
 }

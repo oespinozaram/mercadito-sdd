@@ -5,6 +5,7 @@ import (
 	adminpkg "github.com/mercadito-biker/backend/internal/admin"
 	"github.com/mercadito-biker/backend/internal/auth"
 	"github.com/mercadito-biker/backend/internal/chat"
+	"github.com/mercadito-biker/backend/internal/config"
 	"github.com/mercadito-biker/backend/internal/listings"
 	"github.com/mercadito-biker/backend/internal/platform/httpx"
 	"github.com/mercadito-biker/backend/internal/platform/realtime"
@@ -18,7 +19,7 @@ import (
 )
 
 // registerStories monta las rutas de cada historia a medida que se implementan.
-func registerStories(d Deps, s *httpx.Sessions, z *zones.Service, st *settings.Service,
+func registerStories(d Deps, limits config.RateLimits, s *httpx.Sessions, z *zones.Service, st *settings.Service,
 	api, session, admin *gin.RouterGroup, r *gin.Engine) {
 
 	hub := d.Hub
@@ -30,8 +31,8 @@ func registerStories(d Deps, s *httpx.Sessions, z *zones.Service, st *settings.S
 	(&users.Handler{Svc: usersSvc}).Register(api, session)
 
 	authSvc := &auth.Service{DB: d.DB, Cache: d.Cache, Clock: d.Clock, Mailer: d.Mailer, Store: d.Store,
-		Zones: z, AppURL: d.Config.AppURL, Sessions: s}
-	(&auth.Handler{Svc: authSvc, Users: usersSvc, Sessions: s, Cache: d.Cache}).Register(api, session)
+		Zones: z, AppURL: d.Config.AppURL, Sessions: s, ResetEmailPerHour: limits.ResetEmailPerHour}
+	(&auth.Handler{Svc: authSvc, Users: usersSvc, Sessions: s, Cache: d.Cache, Limits: limits}).Register(api, session)
 
 	trustSvc := &trust.Service{DB: d.DB, Cache: d.Cache, Settings: st}
 	(&trust.Handler{Svc: trustSvc}).Register(session, admin)

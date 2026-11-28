@@ -22,8 +22,9 @@
   | 403 | Sin permiso: `NOT_UNLOCKED`, `SHOP_CANNOT_SELL`, `SHOP_PENDING_REVIEW`, `ADMIN_ONLY` |
   | 404 | No existe, o no es visible para quien pregunta |
   | 409 | Conflicto de estado: `LISTING_NOT_ACTIVE`, `ALREADY_RATED`, `ALREADY_ENDORSED`, `LISTING_HAS_CONVERSATIONS`, `PROMOTION_ALREADY_PENDING` |
-  | 429 | Demasiados intentos (`RATE_LIMITED`) |
+  | 429 | `RATE_LIMITED` (acciones sensibles) · `TOO_MANY_REQUESTS` (límite general). Siempre con `retryAfter`. Ver [002/contracts/rate-limits.md](../../002-gmail-rate-limiting/contracts/rate-limits.md) |
 
+- **Límites de peticiones** (desde la spec 002): toda ruta `/api/*` y `/ws` cuenta para un límite general por cuenta o por IP, y publica los encabezados `RateLimit-Limit`, `RateLimit-Remaining` y `RateLimit-Reset`. El login, la recuperación de contraseña y el registro tienen además límites propios. Contrato completo: [002/contracts/rate-limits.md](../../002-gmail-rate-limiting/contracts/rate-limits.md).
 - **Caché**: los endpoints marcados con ♻️ sirven su respuesta desde la caché Redis cuando la petición es anónima o no depende de la sesión (ver [research.md §5](../research.md)).
 
 ### Tipos compartidos

@@ -23,6 +23,17 @@ const dateTimeFmt = new Intl.DateTimeFormat('es-MX', {
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso))
 export const formatDateTime = (iso: string) => dateTimeFmt.format(new Date(iso))
 
+/** Tiempo de espera de un límite: "en 45 segundos", "en 12 minutos" (contracts/rate-limits.md). */
+export function formatWait(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'en unos momentos'
+  if (seconds < 60) {
+    const s = Math.ceil(seconds)
+    return s === 1 ? 'en 1 segundo' : `en ${s} segundos`
+  }
+  const m = Math.ceil(seconds / 60)
+  return m === 1 ? 'en 1 minuto' : `en ${m} minutos`
+}
+
 const rtf = new Intl.RelativeTimeFormat('es-MX', { numeric: 'auto' })
 
 /** "hace 3 horas", "ayer"… */

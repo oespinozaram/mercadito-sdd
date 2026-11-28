@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { formatMXN, formatRelative, pesosToCents } from '../../src/lib/format'
+import { formatMXN, formatRelative, formatWait, pesosToCents } from '../../src/lib/format'
+
+describe('formatWait', () => {
+  it('dice cuánto falta en segundos o minutos', () => {
+    expect(formatWait(1)).toBe('en 1 segundo')
+    expect(formatWait(45)).toBe('en 45 segundos')
+    expect(formatWait(59)).toBe('en 59 segundos')
+    expect(formatWait(60)).toBe('en 1 minuto')
+    expect(formatWait(61)).toBe('en 2 minutos')
+    expect(formatWait(720)).toBe('en 12 minutos')
+  })
+  it('no se rompe con valores raros', () => {
+    expect(formatWait(0)).toBe('en unos momentos')
+    expect(formatWait(-5)).toBe('en unos momentos')
+    expect(formatWait(Number.NaN)).toBe('en unos momentos')
+  })
+})
 
 describe('formatMXN', () => {
   it('da formato mexicano con sufijo MXN', () => {

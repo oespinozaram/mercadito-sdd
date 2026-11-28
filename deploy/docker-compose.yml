@@ -10,7 +10,8 @@ services:
     volumes:
       - uploads:/data/uploads
     ports:
-      - "8080:8080"
+      # En un VPS con Caddy usa APP_BIND=127.0.0.1: el tráfico público solo entra por Caddy (FR-018).
+      - "${APP_BIND:-0.0.0.0}:8080:8080"
     restart: unless-stopped
 
   postgres:
@@ -36,12 +37,6 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
-
-  mailpit:
-    image: axllent/mailpit
-    profiles: ["dev"]
-    ports:
-      - "8025:8025"
 
   caddy:
     image: caddy:2

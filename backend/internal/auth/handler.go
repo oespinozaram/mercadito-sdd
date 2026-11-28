@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/mercadito-biker/backend/internal/config"
 	"github.com/mercadito-biker/backend/internal/platform/cache"
 	"github.com/mercadito-biker/backend/internal/platform/httpx"
 	"github.com/mercadito-biker/backend/internal/users"
@@ -17,13 +18,16 @@ type Handler struct {
 	Users    *users.Service
 	Sessions *httpx.Sessions
 	Cache    *cache.Cache
+	Limits   config.RateLimits
 }
 
 func (h *Handler) Register(public, session *gin.RouterGroup) {
-	public.POST("/auth/register/rider", h.registerRider)
-	public.POST("/auth/register/shop", h.registerShop)
-	public.POST("/auth/login", httpx.RateLimitIP(h.Cache, "login", 10, 15*time.Minute), h.login)
-	public.POST("/auth/password/forgot", h.forgot)
+	// Registro: un solo contador por IP para ciclista y tienda (rl:register:{ip}, FR-012).
+	register := httpx.RateLimitIP(h.Cache, "register", h.Limits.RegisterPerHour, time.Hour)
+	public.POST("/auth/register/rider", register, h.registerRider)
+	public.POST("/auth/register/shop", register, h.registerShop)
+	public.POST("/auth/login", h.login) // límite por IP + correo dentro del handler (FR-010)
+	public.POST("/auth/password/forgot", httpx.RateLimitIP(h.Cache, "forgot", h.Limits.ForgotPerHour, time.Hour), h.forgot)
 	public.POST("/auth/password/reset", h.reset)
 	session.POST("/auth/logout", h.logout)
 	session.GET("/auth/me", h.me)
@@ -95,6 +99,12 @@ func (h *Handler) login(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&in); err != nil {
 		httpx.Fail(c, httpx.Err("VALIDATION"))
+		return
+	}
+	// rl:login:{ip}:{correo} (data-model.md Contador.Clave): cada persona de una misma red tiene
+	// su propio límite, y cada cuenta queda protegida contra intentos repetidos.
+	key := "rl:login:" + c.ClientIP() + ":" + normalizeEmail(in.Email)
+	if !httpx.Limit(c, h.Cache, key, h.Limits.LoginPer15Min, 15*time.Minute) {
 		return
 	}
 	id, err := h.Svc.Login(c.Request.Context(), in.Email, in.Password)

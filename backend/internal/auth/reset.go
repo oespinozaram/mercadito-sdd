@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,20 +11,17 @@ import (
 	"gorm.io/gorm"
 )
 
-const (
-	resetTTL    = 60 * time.Minute
-	resetLimit  = 3
-	resetWindow = 15 * time.Minute
-)
+const resetTTL = 60 * time.Minute
 
 // ForgotPassword envía el enlace de restablecimiento. Siempre termina sin error visible,
 // exista o no el correo, para no revelar qué cuentas existen (FR-005).
 func (s *Service) ForgotPassword(ctx context.Context, email string) error {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email = normalizeEmail(email)
 	if email == "" {
 		return nil
 	}
-	if s.Cache.Hit(ctx, "rl:reset:"+email, resetLimit, resetWindow) {
+	// Límite por correo (rl:reset:{correo}, data-model.md Contador.Clave): silencioso (FR-020).
+	if s.Cache.Hit(ctx, "rl:reset:"+email, s.ResetEmailPerHour, time.Hour) {
 		return nil
 	}
 	var u struct {

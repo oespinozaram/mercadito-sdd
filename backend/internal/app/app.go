@@ -4,6 +4,7 @@ package app
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mercadito-biker/backend/internal/config"
@@ -35,6 +36,12 @@ func New(d Deps) *gin.Engine {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.New()
+	// IP real (FR-018): solo se acepta X-Forwarded-For de los proxies configurados. Sin lista,
+	// no se confía en nadie y la IP es la del socket. config.Load ya validó el formato.
+	if err := r.SetTrustedProxies(d.Config.TrustedProxies); err != nil {
+		panic(err)
+	}
+	limits := d.Config.RateLimits.WithDefaults()
 	r.Use(gin.Recovery(), requestLog(), web.SecurityHeaders())
 	// Límite de cuerpo: 50 MB en multipart (fotos); el JSON se acota por handler.
 	r.MaxMultipartMemory = 8 << 20
@@ -45,7 +52,15 @@ func New(d Deps) *gin.Engine {
 
 	sessions := &httpx.Sessions{DB: d.DB, Clock: d.Clock, Secure: d.Config.SessionSecure}
 
-	api := r.Group("/api/v1", httpx.RequireCSRFHeader(), sessions.LoadSession())
+	// Límite general (FR-013): a nivel del motor para que también cuente las rutas /api/* que no
+	// existen (NoRoute) y, al ir antes del control anti-CSRF, también los rechazos 403. Cubre
+	// GET /ws sin tocar su ruta: chat.ServeWS sigue buscando la sesión por su cuenta.
+	r.Use(
+		httpx.ForPaths(isAPIorWS, sessions.LoadSession()),
+		httpx.ForPaths(isAPIorWS, httpx.RateLimitGeneral(d.Cache, limits.UserPerMin, limits.AnonPerMin)),
+	)
+
+	api := r.Group("/api/v1", httpx.RequireCSRFHeader())
 	session := api.Group("", httpx.RequireSession())
 	admin := api.Group("/admin", httpx.RequireAdmin())
 
@@ -55,11 +70,15 @@ func New(d Deps) *gin.Engine {
 	zonesSvc := &zones.Service{DB: d.DB, Cache: d.Cache}
 	(&zones.Handler{Svc: zonesSvc}).Register(api, admin)
 
-	registerStories(d, sessions, zonesSvc, settingsSvc, api, session, admin, r)
+	registerStories(d, limits, sessions, zonesSvc, settingsSvc, api, session, admin, r)
 
 	web.Register(r, d.DB, d.Cache, d.Store.Dir)
 	return r
 }
+
+// isAPIorWS dice qué cuenta para el límite general: la API y la conexión del chat. No cuentan
+// /healthz, /uploads ni el frontend (FR-019).
+func isAPIorWS(p string) bool { return strings.HasPrefix(p, "/api/") || p == "/ws" }
 
 // requestLog registra método, ruta y estado; nunca cuerpos ni datos personales.
 func requestLog() gin.HandlerFunc {

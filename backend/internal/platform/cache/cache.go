@@ -92,20 +92,44 @@ func (c *Cache) Bump(ctx context.Context, name string) {
 	}
 }
 
+// Counter es el resultado de contar una petición en una ventana fija (data-model.md §4).
+// El valor guardado en Redis es solo un entero: no se guardan rutas, cuerpos ni datos personales.
+type Counter struct {
+	Count   int64         // peticiones en la ventana actual, incluida esta
+	ResetIn time.Duration // tiempo hasta que empiece una ventana nueva
+	OK      bool          // false = Redis no respondió; quien llama debe dejar pasar
+}
+
+// Count suma una petición a la clave y devuelve el conteo y el tiempo restante de la ventana.
+// La ventana se fija solo en la primera petición (EXPIRE NX), en la misma transacción que el
+// INCR: así una clave nunca queda sin vencimiento.
+func (c *Cache) Count(ctx context.Context, key string, window time.Duration) Counter {
+	if c.rdb == nil {
+		return Counter{}
+	}
+	var incr *redis.IntCmd
+	var ttl *redis.DurationCmd
+	_, err := c.rdb.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		incr = p.Incr(ctx, key)
+		p.ExpireNX(ctx, key, window)
+		ttl = p.PTTL(ctx, key)
+		return nil
+	})
+	if err != nil {
+		return Counter{}
+	}
+	reset := ttl.Val()
+	if reset <= 0 {
+		reset = window
+	}
+	return Counter{Count: incr.Val(), ResetIn: reset, OK: true}
+}
+
 // Hit cuenta un intento en una ventana y dice si ya se superó el límite.
 // Si Redis no está disponible, no limita (degradación).
 func (c *Cache) Hit(ctx context.Context, key string, limit int, window time.Duration) (exceeded bool) {
-	if c.rdb == nil {
-		return false
-	}
-	n, err := c.rdb.Incr(ctx, key).Result()
-	if err != nil {
-		return false
-	}
-	if n == 1 {
-		c.rdb.Expire(ctx, key, window)
-	}
-	return n > int64(limit)
+	r := c.Count(ctx, key, window)
+	return r.OK && r.Count > int64(limit)
 }
 
 func (c *Cache) Reset(ctx context.Context, key string) { c.Delete(ctx, key) }

@@ -59,9 +59,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if cfg.GmailAddress != "" {
+		slog.Info("correo", "modo", "gmail", "cuenta", cfg.GmailAddress) // FR-022; nunca la contraseña
+	} else {
+		slog.Info("correo", "modo", "registro")
+	}
+	mailer := &mail.Background{
+		Next:    &mail.Mailer{Address: cfg.GmailAddress, AppPassword: cfg.GmailAppPassword, FromName: cfg.MailFromName, Env: cfg.Env},
+		Timeout: 30 * time.Second,
+	}
 	router := app.New(app.Deps{
 		Config: cfg, DB: gdb, Cache: ca, Clock: clock.Real{}, Store: store, Hub: realtime.NewHub(),
-		Mailer: &mail.Mailer{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.SMTPFrom},
+		Mailer: mailer,
 	})
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}

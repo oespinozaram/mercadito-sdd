@@ -108,8 +108,36 @@ type Env struct {
 	Server *httptest.Server
 }
 
+// EnvOption ajusta cómo se arma el entorno de prueba.
+type EnvOption func(*envOptions)
+
+type envOptions struct{ withoutRedis bool }
+
+// WithoutRedis arma el entorno con la caché deshabilitada (Redis caído: los límites dejan pasar).
+func WithoutRedis() EnvOption { return func(o *envOptions) { o.withoutRedis = true } }
+
+// HighLimits no estorba a las pruebas de la spec 001, que registran muchas cuentas desde la misma
+// IP. El login se deja en su valor real (10) para que su prueba lo siga validando (FR-021).
+var HighLimits = config.RateLimits{
+	UserPerMin: 10000, AnonPerMin: 10000, LoginPer15Min: 10,
+	ForgotPerHour: 10000, ResetEmailPerHour: 10000, RegisterPerHour: 10000,
+}
+
 func NewEnv(t *testing.T) *Env {
 	t.Helper()
+	return NewEnvWithConfig(t, config.Config{RateLimits: HighLimits})
+}
+
+// NewEnvWithConfig permite probar con límites bajos, TrustedProxies o sin Redis.
+func NewEnvWithConfig(t *testing.T, cfg config.Config, opts ...EnvOption) *Env {
+	t.Helper()
+	var o envOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if cfg.AppURL == "" {
+		cfg.AppURL = "http://localhost:8080"
+	}
 	g, err := db.Open(pgDSN)
 	require.NoError(t, err)
 	require.NoError(t, db.Migrate(g))
@@ -120,7 +148,11 @@ func NewEnv(t *testing.T) *Env {
 	opt, err := redis.ParseURL(redisURL)
 	require.NoError(t, err)
 	require.NoError(t, redis.NewClient(opt).FlushAll(context.Background()).Err())
-	ca, err := cache.New(redisURL)
+	cacheURL := redisURL
+	if o.withoutRedis {
+		cacheURL = ""
+	}
+	ca, err := cache.New(cacheURL)
 	require.NoError(t, err)
 
 	store, err := storage.New(t.TempDir())
@@ -128,7 +160,7 @@ func NewEnv(t *testing.T) *Env {
 	e := &Env{T: t, DB: g, Cache: ca, Clock: clock.NewFake(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)),
 		Mail: &CaptureMail{}, Hub: realtime.NewHub()}
 	router := app.New(app.Deps{
-		Config: config.Config{AppURL: "http://localhost:8080"}, DB: g, Cache: ca, Clock: e.Clock,
+		Config: cfg, DB: g, Cache: ca, Clock: e.Clock,
 		Mailer: e.Mail, Store: store, Hub: e.Hub,
 	})
 	e.Server = httptest.NewServer(router)
@@ -143,10 +175,11 @@ func NewEnv(t *testing.T) *Env {
 
 // Client es un navegador simulado con su propia cookie de sesión.
 type Client struct {
-	T    *testing.T
-	Base string
-	HC   *http.Client
-	ID   uuid.UUID // se llena en los fixtures
+	T            *testing.T
+	Base         string
+	HC           *http.Client
+	ID           uuid.UUID // se llena en los fixtures
+	ForwardedFor string    // si no está vacío, se envía como X-Forwarded-For (pruebas de IP real)
 }
 
 func (e *Env) NewClient() *Client {
@@ -156,6 +189,9 @@ func (e *Env) NewClient() *Client {
 
 func (c *Client) do(req *http.Request) (int, []byte) {
 	req.Header.Set("X-Requested-With", "mercadito")
+	if c.ForwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", c.ForwardedFor)
+	}
 	resp, err := c.HC.Do(req)
 	require.NoError(c.T, err)
 	defer resp.Body.Close()

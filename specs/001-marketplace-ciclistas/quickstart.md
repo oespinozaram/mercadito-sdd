@@ -15,7 +15,7 @@ Esta guía explica cómo levantar la app y cómo comprobar, **usando la app**, q
 ## 2. Levantar en local (todo en Docker)
 
 ```bash
-cp deploy/.env.example deploy/.env      # define APP_URL, credenciales DB/Redis, SMTP y ADMIN_EMAIL/ADMIN_PASSWORD
+cp deploy/.env.example deploy/.env      # define APP_URL, credenciales DB/Redis, Gmail (opcional en desarrollo) y ADMIN_EMAIL/ADMIN_PASSWORD
 docker compose -f deploy/docker-compose.yml --profile dev up -d --build
 MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec app /app/api seed-admin   # (MSYS_NO_PATHCONV solo en Git Bash de Windows) crea el primer administrador con los datos de .env
 ```
@@ -23,7 +23,9 @@ MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec app /app/api
 Qué debes ver:
 
 - La app en `http://localhost:8080`.
-- Los correos (recuperación de contraseña) en Mailpit: `http://localhost:8025`.
+- Los correos (recuperación de contraseña) se ven en el registro de la app (`docker compose logs app`), o en tu bandeja si configuraste Gmail.
+
+> **Desde la spec 002** el correo se envía por Gmail y ya no hay Mailpit. Ver [002/quickstart.md](../002-gmail-rate-limiting/quickstart.md) y [deploy/README.md](../../deploy/README.md#correo-con-gmail).
 - `http://localhost:8080/healthz` responde `{"db":"ok","cache":"ok"}`.
 
 > En `.env` **nunca** se suben secretos reales al repositorio; `.env` está en `.gitignore` (Principio V).
@@ -31,7 +33,7 @@ Qué debes ver:
 ## 3. Desarrollo sin reconstruir la imagen
 
 ```bash
-docker compose -f deploy/docker-compose.yml --profile dev up -d postgres redis mailpit
+docker compose -f deploy/docker-compose.yml --profile dev up -d postgres redis
 cd backend  && go run ./cmd/api            # API en :8080
 cd frontend && npm install && npm run dev  # Vite en :5173, con proxy /api, /ws y /uploads → :8080
 ```
@@ -59,7 +61,7 @@ Prueba en modo teléfono: en las herramientas de desarrollador elige "iPhone 14"
 
 | # | Pasos | Resultado esperado | Spec |
 |---|-------|--------------------|------|
-| **US1** | Regístrate como "Ana", ciclista de Tepic. Intenta registrarte sin zona o con una zona inexistente. Edita tu foto. Cierra sesión, usa "¿Olvidaste tu contraseña?", abre el correo en Mailpit y define una nueva contraseña. Desde otra ventana, abre el perfil público de Ana. | Ana entra a la app. El registro sin zona se rechaza con un mensaje en español. El enlace del correo funciona una sola vez. El perfil público **no** muestra teléfono ni correo. | FR-001, FR-003 a FR-006 |
+| **US1** | Regístrate como "Ana", ciclista de Tepic. Intenta registrarte sin zona o con una zona inexistente. Edita tu foto. Cierra sesión, usa "¿Olvidaste tu contraseña?", abre el correo (o copia el enlace del registro de la app) y define una nueva contraseña. Desde otra ventana, abre el perfil público de Ana. | Ana entra a la app. El registro sin zona se rechaza con un mensaje en español. El enlace del correo funciona una sola vez. El perfil público **no** muestra teléfono ni correo. | FR-001, FR-003 a FR-006 |
 | **US3** | Como Ana (todavía bloqueada), pulsa "Publicar". Luego el administrador la desbloquea desde su ficha y Ana publica "Cadena Shimano 11v" a $450 con 2 fotos. Edita el precio. Crea una segunda publicación y elimínala. | Primero ve "Te faltan 3 avales…". Después de desbloquearla, la publicación aparece en la búsqueda de Tepic con el precio **$450.00 MXN**. Se puede eliminar porque no tiene chats. | FR-009, FR-013, FR-014, FR-018, FR-022 |
 | **US2** | Sin sesión, abre la app y elige Tepic y Xalisco. Busca "CADENA" y luego "cádena". Busca "manubrio". Quita Tepic del filtro. | Las dos búsquedas de cadena encuentran la publicación de Ana, con la zona visible. "manubrio" muestra "sin resultados" y ninguna sugerencia. Sin Tepic, la publicación no aparece. Al intentar escribirle a Ana, la app pide iniciar sesión. | FR-023 a FR-028, FR-030 |
 | **US6** | El administrador desbloquea a 3 usuarios (Beto, Caro, Dani). Se registra "Eli", y Beto, Caro y Dani la avalan uno por uno. Después Caro retira su aval. | Eli queda desbloqueada con el tercer aval y puede publicar. Al retirarse el aval de Caro, Eli ya no puede crear publicaciones nuevas, pero las que tenía siguen. El contador de avales se ve en su perfil y en sus publicaciones. | FR-009 a FR-012, FR-029 |
@@ -87,7 +89,7 @@ Revisión transversal:
 ```bash
 # en el servidor, con Docker instalado y el DNS del dominio apuntando a su IP
 git clone <repo> && cd mercadito-biker
-cp deploy/.env.example deploy/.env    # APP_DOMAIN=mercaditobiker.mx, SMTP real, contraseñas fuertes
+cp deploy/.env.example deploy/.env    # APP_DOMAIN=mercaditobiker.mx, Gmail, contraseñas fuertes
 docker compose -f deploy/docker-compose.yml --profile vps up -d --build
 docker compose -f deploy/docker-compose.yml exec app /app/api seed-admin
 ```
