@@ -1,0 +1,110 @@
+package listings
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/mercadito-biker/backend/internal/platform/cache"
+	"github.com/mercadito-biker/backend/internal/platform/httpx"
+	"github.com/mercadito-biker/backend/internal/platform/textnorm"
+)
+
+const pageSize = 20
+
+type SearchResult struct {
+	Items          []Card `json:"items"`
+	Page           int    `json:"page"`
+	PageSize       int    `json:"pageSize"`
+	Total          int    `json:"total"`
+	ShopPromotions any    `json:"shopPromotions"`
+}
+
+// ShopPromoFinder lo implementa el paquete de promociones (FR-044); se inyecta para no acoplar paquetes.
+type ShopPromoFinder func(ctx context.Context, words []string, zoneIDs []int) (any, error)
+
+// Search lista publicaciones activas de las zonas elegidas (FR-023 a FR-028).
+// Orden: promocionadas vigentes primero y luego de la más reciente a la más antigua.
+func (s *Service) Search(ctx context.Context, zoneIDs []int, q string, page int) (*SearchResult, error) {
+	words := textnorm.Words(q)
+	sort.Ints(zoneIDs)
+	zs := make([]string, len(zoneIDs))
+	for i, z := range zoneIDs {
+		zs[i] = strconv.Itoa(z)
+	}
+	sum := sha1.Sum([]byte(strings.Join(words, " ") + "|" + strings.Join(zs, ",") + "|" + strconv.Itoa(page)))
+	key := fmt.Sprintf("search:%s:%s", s.Cache.Version(ctx, searchVersionKey), hex.EncodeToString(sum[:]))
+
+	return cache.GetOrSetJSON(ctx, s.Cache, key, 60*time.Second, func() (*SearchResult, error) {
+		where := `l.status = 'active' AND NOT l.moderation_hidden AND u.status = 'active' AND l.zone_id IN @zones`
+		args := map[string]any{"now": s.Clock.Now(), "zones": zoneIDs, "limit": pageSize, "offset": (page - 1) * pageSize}
+		for i, w := range words {
+			name := fmt.Sprintf("w%d", i)
+			where += ` AND l.search_text LIKE @` + name
+			args[name] = "%" + w + "%"
+		}
+		var rows []cardRow
+		err := s.DB.WithContext(ctx).Raw(`SELECT l.id, l.title, l.price_cents, l.zone_id, z.name AS zone_name, l.published_at,
+			(SELECT p.thumb_path FROM listing_photos p WHERE p.listing_id = l.id ORDER BY p.position LIMIT 1) AS thumb,
+			EXISTS (SELECT 1 FROM listing_promotions lp WHERE lp.listing_id = l.id AND lp.status = 'active' AND lp.ends_at > @now) AS is_promoted,
+			l.status::text AS status, l.moderation_hidden AS hidden, count(*) OVER() AS total
+			FROM listings l JOIN zones z ON z.id = l.zone_id JOIN users u ON u.id = l.seller_id
+			WHERE `+where+` ORDER BY is_promoted DESC, l.published_at DESC LIMIT @limit OFFSET @offset`, args).Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		res := &SearchResult{Items: make([]Card, 0, len(rows)), Page: page, PageSize: pageSize, ShopPromotions: []any{}}
+		for _, r := range rows {
+			res.Items = append(res.Items, r.card(false))
+			res.Total = r.Total
+		}
+		if len(rows) == 0 && page > 1 {
+			// Una página fuera de rango: informa el total real.
+			s.DB.WithContext(ctx).Raw(`SELECT count(*) FROM listings l JOIN users u ON u.id = l.seller_id WHERE `+where, args).Scan(&res.Total)
+		}
+		if s.ShopPromos != nil && len(words) > 0 {
+			promos, err := s.ShopPromos(ctx, words, zoneIDs)
+			if err != nil {
+				return nil, err
+			}
+			res.ShopPromotions = promos
+		}
+		return res, nil
+	})
+}
+
+func (h *Handler) search(c *gin.Context) {
+	var zoneIDs []int
+	for _, part := range strings.Split(c.Query("zones"), ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		id, err := strconv.Atoi(part)
+		if err != nil {
+			httpx.Fail(c, httpx.InvalidField("zones", "Las zonas no son válidas."))
+			return
+		}
+		zoneIDs = append(zoneIDs, id)
+	}
+	if len(zoneIDs) == 0 {
+		httpx.Fail(c, httpx.InvalidField("zones", "Elige al menos una zona."))
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	res, err := h.Svc.Search(c.Request.Context(), zoneIDs, c.Query("q"), page)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}

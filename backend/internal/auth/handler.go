@@ -1,0 +1,150 @@
+package auth
+
+import (
+	"github.com/google/uuid"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/mercadito-biker/backend/internal/platform/cache"
+	"github.com/mercadito-biker/backend/internal/platform/httpx"
+	"github.com/mercadito-biker/backend/internal/users"
+)
+
+type Handler struct {
+	Svc      *Service
+	Users    *users.Service
+	Sessions *httpx.Sessions
+	Cache    *cache.Cache
+}
+
+func (h *Handler) Register(public, session *gin.RouterGroup) {
+	public.POST("/auth/register/rider", h.registerRider)
+	public.POST("/auth/register/shop", h.registerShop)
+	public.POST("/auth/login", httpx.RateLimitIP(h.Cache, "login", 10, 15*time.Minute), h.login)
+	public.POST("/auth/password/forgot", h.forgot)
+	public.POST("/auth/password/reset", h.reset)
+	session.POST("/auth/logout", h.logout)
+	session.GET("/auth/me", h.me)
+}
+
+func (h *Handler) respondMe(c *gin.Context, code int, id uuid.UUID) {
+	m, err := h.Users.Me(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(code, m)
+}
+
+func (h *Handler) registerRider(c *gin.Context) {
+	var in RiderInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, httpx.Err("VALIDATION"))
+		return
+	}
+	id, err := h.Svc.RegisterRider(c.Request.Context(), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.Sessions.Start(c, id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.respondMe(c, http.StatusCreated, id)
+}
+
+func (h *Handler) registerShop(c *gin.Context) {
+	in := ShopInput{
+		Email: c.PostForm("email"), Password: c.PostForm("password"), BusinessName: c.PostForm("businessName"),
+		Address: c.PostForm("address"), Phone: c.PostForm("phone"),
+	}
+	z, err := strconv.Atoi(c.PostForm("zoneId"))
+	if err != nil {
+		httpx.Fail(c, httpx.Err("ZONE_UNAVAILABLE"))
+		return
+	}
+	in.ZoneID = z
+	if fh, err := c.FormFile("logo"); err == nil {
+		f, err := fh.Open()
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		defer f.Close()
+		in.Logo = f
+	}
+	id, err := h.Svc.RegisterShop(c.Request.Context(), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.Sessions.Start(c, id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.respondMe(c, http.StatusCreated, id)
+}
+
+func (h *Handler) login(c *gin.Context) {
+	var in struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, httpx.Err("VALIDATION"))
+		return
+	}
+	id, err := h.Svc.Login(c.Request.Context(), in.Email, in.Password)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.Sessions.Start(c, id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.respondMe(c, http.StatusOK, id)
+}
+
+func (h *Handler) logout(c *gin.Context) {
+	h.Sessions.End(c)
+	httpx.NoContent(c)
+}
+
+func (h *Handler) me(c *gin.Context) {
+	p := httpx.Current(c)
+	h.respondMe(c, http.StatusOK, p.ID)
+}
+
+func (h *Handler) forgot(c *gin.Context) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, httpx.Err("VALIDATION"))
+		return
+	}
+	if err := h.Svc.ForgotPassword(c.Request.Context(), in.Email); err != nil {
+		c.Error(err) //nolint:errcheck // se registra, pero la respuesta no revela nada
+	}
+	c.Status(http.StatusAccepted)
+}
+
+func (h *Handler) reset(c *gin.Context) {
+	var in struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, httpx.Err("VALIDATION"))
+		return
+	}
+	if err := h.Svc.ResetPassword(c.Request.Context(), in.Token, in.NewPassword); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}

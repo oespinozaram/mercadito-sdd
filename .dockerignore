@@ -1,0 +1,10 @@
+.git
+.claude
+.specify
+specs
+**/node_modules
+frontend/dist
+deploy/.env
+.env*
+*.log
+coverage/

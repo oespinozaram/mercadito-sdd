@@ -1,0 +1,12 @@
+deploy/.env
+.env
+node_modules/
+frontend/dist/
+backend/internal/web/dist/*
+!backend/internal/web/dist/.gitkeep
+/data/
+*.test
+*.out
+*.exe
+.DS_Store
+Thumbs.db
