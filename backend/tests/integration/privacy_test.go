@@ -26,7 +26,7 @@ func TestPrivacidad_NoSeExponenDatosPersonales(t *testing.T) {
 
 	secrets := []string{"ana@test.mx", "beto@test.mx", "bicinayarit@tienda.mx", "3111234567", "password", "token_hash"}
 	public := []string{
-		"/zones", "/listings?zones=1", "/listings/" + id,
+		"/zones", "/listings", "/listings/" + id,
 		"/users/" + ana.ID.String(), "/users/" + beto.ID.String(), "/users/" + shop.ID.String(),
 		"/users/" + ana.ID.String() + "/history", "/users/" + ana.ID.String() + "/ratings",
 		"/shops/" + shop.ID.String() + "/promotions",

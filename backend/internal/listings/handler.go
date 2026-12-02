@@ -16,7 +16,7 @@ type Handler struct{ Svc *Service }
 func (h *Handler) Register(public, session *gin.RouterGroup) {
 	public.GET("/listings", h.search)
 	public.GET("/listings/:id", h.get)
-	public.GET("/users/:id/history", h.history)
+	public.GET("/users/:id/history", httpx.RequireVerified(), h.history)
 	session.POST("/listings", h.create)
 	session.PATCH("/listings/:id", h.update)
 	session.POST("/listings/:id/photos", h.addPhotos)

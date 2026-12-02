@@ -13,6 +13,7 @@ import (
 	"github.com/mercadito-biker/backend/internal/platform/realtime"
 	"github.com/mercadito-biker/backend/internal/platform/storage"
 	"github.com/mercadito-biker/backend/internal/users"
+	"github.com/mercadito-biker/backend/internal/zones"
 	"gorm.io/gorm"
 )
 
@@ -24,6 +25,7 @@ type Service struct {
 	Clock clock.Clock
 	Store *storage.Store
 	Users *users.Service
+	Zones *zones.Service
 	Hub   realtime.Notifier
 	// ShopPromos busca promociones de tienda coincidentes (FR-044); nil si no hay.
 	ShopPromos ShopPromoFinder

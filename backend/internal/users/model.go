@@ -14,8 +14,10 @@ type User struct {
 	Status       string
 	ZoneID       *int
 	UnlockStatus string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// EmailVerifiedAt es NULL mientras el correo no se verifica (spec 003, FR-005).
+	EmailVerifiedAt *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type RiderProfile struct {

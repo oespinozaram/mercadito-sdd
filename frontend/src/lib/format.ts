@@ -30,9 +30,13 @@ export function formatWait(seconds: number): string {
     const s = Math.ceil(seconds)
     return s === 1 ? 'en 1 segundo' : `en ${s} segundos`
   }
+  if (seconds > 3600) return `en ${Math.ceil(seconds / 3600)} horas`
   const m = Math.ceil(seconds / 60)
   return m === 1 ? 'en 1 minuto' : `en ${m} minutos`
 }
+
+/** Mismo texto que la API (spec 003, FR-002). */
+export const PASSWORD_MISMATCH = 'Las contraseñas no coinciden.'
 
 const rtf = new Intl.RelativeTimeFormat('es-MX', { numeric: 'auto' })
 

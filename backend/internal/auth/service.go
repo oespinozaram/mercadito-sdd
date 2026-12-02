@@ -37,6 +37,8 @@ type Service struct {
 	Sessions *httpx.Sessions
 	// ResetEmailPerHour limita en silencio las solicitudes de restablecimiento por correo (FR-011).
 	ResetEmailPerHour int
+	// VerifyEmailsPerDay es el tope diario de correos de verificación de toda la app (spec 003, FR-022).
+	VerifyEmailsPerDay int
 }
 
 // normalizeEmail es la definición única de "correo normalizado" (data-model.md §2): la usan las
@@ -45,22 +47,24 @@ type Service struct {
 func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
 type RiderInput struct {
-	Email       string `json:"email"`
-	Password    string `json:"password"`
-	DisplayName string `json:"displayName"`
-	Label       string `json:"label"`
-	Phone       string `json:"phone"`
-	ZoneID      int    `json:"zoneId"`
+	Email           string `json:"email"`
+	Password        string `json:"password"`
+	PasswordConfirm string `json:"passwordConfirm"`
+	DisplayName     string `json:"displayName"`
+	Label           string `json:"label"`
+	Phone           string `json:"phone"`
+	ZoneID          int    `json:"zoneId"`
 }
 
 type ShopInput struct {
-	Email        string
-	Password     string
-	BusinessName string
-	Address      string
-	Phone        string
-	ZoneID       int
-	Logo         io.Reader // opcional
+	Email           string
+	Password        string
+	PasswordConfirm string
+	BusinessName    string
+	Address         string
+	Phone           string
+	ZoneID          int
+	Logo            io.Reader // opcional
 }
 
 func normEmail(e string) (string, error) {
@@ -82,6 +86,15 @@ func checkPassword(p string) error {
 	return nil
 }
 
+// checkPasswordConfirm solo compara, tal como se escribieron; la confirmación no se guarda (spec 003,
+// FR-002 y FR-003).
+func checkPasswordConfirm(p, confirm string) error {
+	if p != confirm {
+		return httpx.InvalidField("passwordConfirm", "Las contraseñas no coinciden.")
+	}
+	return nil
+}
+
 func (s *Service) checkZone(ctx context.Context, zoneID int) error {
 	if zoneID == 0 || !s.Zones.IsActive(ctx, zoneID) {
 		return httpx.Err("ZONE_UNAVAILABLE")
@@ -96,6 +109,9 @@ func (s *Service) RegisterRider(ctx context.Context, in RiderInput) (uuid.UUID, 
 		return uuid.Nil, err
 	}
 	if err := checkPassword(in.Password); err != nil {
+		return uuid.Nil, err
+	}
+	if err := checkPasswordConfirm(in.Password, in.PasswordConfirm); err != nil {
 		return uuid.Nil, err
 	}
 	name, err := users.CheckLen("displayName", in.DisplayName, 2, 80, "El nombre")
@@ -117,15 +133,24 @@ func (s *Service) RegisterRider(ctx context.Context, in RiderInput) (uuid.UUID, 
 		return uuid.Nil, err
 	}
 	var id uuid.UUID
+	var token string
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		u := users.User{Email: email, PasswordHash: string(hash), Role: "rider", Status: "active", ZoneID: &in.ZoneID, UnlockStatus: "locked"}
 		if err := tx.Create(&u).Error; err != nil {
 			return err
 		}
 		id = u.ID
-		return tx.Create(&users.RiderProfile{UserID: u.ID, DisplayName: name, Label: in.Label, Phone: phone}).Error
+		if err := tx.Create(&users.RiderProfile{UserID: u.ID, DisplayName: name, Label: in.Label, Phone: phone}).Error; err != nil {
+			return err
+		}
+		token, err = s.issueVerification(tx, u.ID)
+		return err
 	})
-	return id, mapDup(err)
+	if err != nil {
+		return uuid.Nil, mapDup(err)
+	}
+	s.sendFirstVerification(ctx, email, token)
+	return id, nil
 }
 
 // RegisterShop crea una cuenta de tienda en revisión hasta que el administrador la apruebe (FR-002).
@@ -135,6 +160,9 @@ func (s *Service) RegisterShop(ctx context.Context, in ShopInput) (uuid.UUID, er
 		return uuid.Nil, err
 	}
 	if err := checkPassword(in.Password); err != nil {
+		return uuid.Nil, err
+	}
+	if err := checkPasswordConfirm(in.Password, in.PasswordConfirm); err != nil {
 		return uuid.Nil, err
 	}
 	biz, err := users.CheckLen("businessName", in.BusinessName, 2, 120, "La razón social")
@@ -165,18 +193,27 @@ func (s *Service) RegisterShop(ctx context.Context, in ShopInput) (uuid.UUID, er
 		return uuid.Nil, err
 	}
 	var id uuid.UUID
+	var token string
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		u := users.User{Email: email, PasswordHash: string(hash), Role: "shop", Status: "pending_review", ZoneID: &in.ZoneID, UnlockStatus: "locked"}
 		if err := tx.Create(&u).Error; err != nil {
 			return err
 		}
 		id = u.ID
-		return tx.Create(&users.ShopProfile{UserID: u.ID, BusinessName: biz, Address: addr, Phone: phone, LogoPath: logo}).Error
+		if err := tx.Create(&users.ShopProfile{UserID: u.ID, BusinessName: biz, Address: addr, Phone: phone, LogoPath: logo}).Error; err != nil {
+			return err
+		}
+		token, err = s.issueVerification(tx, u.ID)
+		return err
 	})
-	if err != nil && logo != nil {
-		s.Store.Delete(*logo)
+	if err != nil {
+		if logo != nil {
+			s.Store.Delete(*logo)
+		}
+		return uuid.Nil, mapDup(err)
 	}
-	return id, mapDup(err)
+	s.sendFirstVerification(ctx, email, token)
+	return id, nil
 }
 
 func mapDup(err error) error {

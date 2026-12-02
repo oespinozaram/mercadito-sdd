@@ -61,7 +61,10 @@ func New(d Deps) *gin.Engine {
 	)
 
 	api := r.Group("/api/v1", httpx.RequireCSRFHeader())
-	session := api.Group("", httpx.RequireSession())
+	// account: lo único que conserva una cuenta sin verificar dentro de la app (spec 003, FR-014).
+	account := api.Group("", httpx.RequireSession())
+	// session: exige además el correo verificado; toda ruta con sesión queda protegida por defecto.
+	session := api.Group("", httpx.RequireSession(), httpx.RequireVerified())
 	admin := api.Group("/admin", httpx.RequireAdmin())
 
 	settingsSvc := &settings.Service{DB: d.DB, Cache: d.Cache}
@@ -70,7 +73,7 @@ func New(d Deps) *gin.Engine {
 	zonesSvc := &zones.Service{DB: d.DB, Cache: d.Cache}
 	(&zones.Handler{Svc: zonesSvc}).Register(api, admin)
 
-	registerStories(d, limits, sessions, zonesSvc, settingsSvc, api, session, admin, r)
+	registerStories(d, limits, sessions, zonesSvc, settingsSvc, api, account, session, admin, r)
 
 	web.Register(r, d.DB, d.Cache, d.Store.Dir)
 	return r

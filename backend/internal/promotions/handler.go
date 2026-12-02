@@ -15,7 +15,7 @@ func (h *Handler) Register(public, session, admin *gin.RouterGroup) {
 	session.POST("/listings/:id/promotion-requests", h.requestListing)
 	session.POST("/shop/promotions", httpx.RequireApprovedIfShop(), h.requestShop)
 	session.GET("/me/promotions", h.mine)
-	public.GET("/shops/:id/promotions", h.forShop)
+	public.GET("/shops/:id/promotions", httpx.RequireVerified(), h.forShop)
 	admin.GET("/promotions", h.adminList)
 	admin.POST("/promotions/:type/:id/activate", h.review(true))
 	admin.POST("/promotions/:type/:id/reject", h.review(false))

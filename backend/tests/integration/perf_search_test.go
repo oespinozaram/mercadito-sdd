@@ -20,7 +20,7 @@ func TestPerf_BusquedaConMilPublicaciones(t *testing.T) {
 	require.NoError(t, e.DB.Raw(`SELECT id FROM zones WHERE name LIKE 'Demo%' ORDER BY id`).Scan(&zones).Error)
 	require.Len(t, zones, 2)
 
-	visitor := e.NewClient()
+	visitor := e.CreateRider("Vera", zones[0]) // buscar exige cuenta verificada (spec 003)
 	terms := []string{"cadena", "llanta shimano", "manubrio sram", "casco", "pedales trek", "cassette", "frenos", "rin 29", "giant", "kmc"}
 	var times []time.Duration
 	for i := 0; i < 20; i++ {

@@ -67,6 +67,20 @@ func (s *Service) List(ctx context.Context, onlyActive bool) ([]View, error) {
 	return out, nil
 }
 
+// WithNeighbors devuelve la zona y sus vecinas: el filtro inicial de un usuario (001, FR-024).
+func (s *Service) WithNeighbors(ctx context.Context, id int) ([]int, error) {
+	all, err := s.List(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, z := range all {
+		if z.ID == id {
+			return append([]int{id}, z.NeighborIDs...), nil
+		}
+	}
+	return []int{id}, nil
+}
+
 // ListAdmin agrega el número de usuarios por zona (sin caché).
 func (s *Service) ListAdmin(ctx context.Context) ([]View, error) {
 	vs, err := s.load(ctx)

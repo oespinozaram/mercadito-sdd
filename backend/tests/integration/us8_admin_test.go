@@ -59,7 +59,7 @@ func TestUS8_Administracion(t *testing.T) {
 
 		code, _ = admin.JSON("POST", "/admin/listings/"+id+"/hide", nil)
 		require.Equal(t, 204, code)
-		assert.Empty(t, titles(visitor.Search([]int{tepic}, "")))
+		assert.Empty(t, titles(beto.Search([]int{tepic}, "")))
 		code, _ = visitor.JSON("GET", "/listings/"+id, nil)
 		assert.Equal(t, 404, code)
 		code, _ = admin.JSON("GET", "/listings/"+id, nil)
@@ -102,7 +102,7 @@ func TestUS8_Administracion(t *testing.T) {
 		code, m := e.NewClient().JSON("POST", "/auth/login", map[string]any{"email": "carlos@test.mx", "password": "clave-segura-1"})
 		assert.Equal(t, 403, code)
 		assert.Equal(t, "ACCOUNT_SUSPENDED", ErrCode(m))
-		assert.Empty(t, titles(visitor.Search([]int{tepic}, "carlos")))
+		assert.Empty(t, titles(beto.Search([]int{tepic}, "carlos")))
 
 		// Ana avaló a Eli y sigue activa: Eli conserva su desbloqueo con 1 aval válido (el de Ana).
 		_, info = eli.JSON("GET", "/me/unlock-status", nil)

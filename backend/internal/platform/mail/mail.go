@@ -1,5 +1,5 @@
-// Package mail envía correo por Gmail con contraseña de aplicación. Solo se usa para recuperar
-// la contraseña (spec 002, FR-001 a FR-007).
+// Package mail envía correo por Gmail con contraseña de aplicación. Se usa para recuperar la
+// contraseña (spec 002, FR-001 a FR-007) y para verificar el correo de la cuenta (spec 003).
 package mail
 
 import (

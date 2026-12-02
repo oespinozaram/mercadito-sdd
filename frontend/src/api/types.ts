@@ -19,6 +19,8 @@ export interface Me {
   email: string
   role: Role
   status: 'active' | 'pending_review' | 'rejected' | 'suspended'
+  /** Da el uso completo de la app; siempre es verdadero para administradores (spec 003). */
+  emailVerified: boolean
   zone?: ZoneRef
   unlockStatus?: 'locked' | 'endorsements' | 'admin' | 'revoked'
   endorsementCount?: number

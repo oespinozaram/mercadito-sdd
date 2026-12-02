@@ -78,7 +78,7 @@ func TestUS10_Tiendas(t *testing.T) {
 
 	t.Run("se muestra aparte solo si la búsqueda coincide y la zona está filtrada", func(t *testing.T) {
 		z := []int{tepic, xalisco}
-		assert.Empty(t, visitor.Search(z, "cadena")["shopPromotions"], "pendiente de pago: no se muestra")
+		assert.Empty(t, ana.Search(z, "cadena")["shopPromotions"], "pendiente de pago: no se muestra")
 
 		_, pend := admin.List("/admin/promotions?type=shop&status=pending")
 		require.NotEmpty(t, pend)
@@ -87,17 +87,17 @@ func TestUS10_Tiendas(t *testing.T) {
 				activate(t, admin, p["id"].(string))
 			}
 		}
-		m := visitor.Search(z, "CADENA")
+		m := ana.Search(z, "CADENA")
 		promos := m["shopPromotions"].([]any)
 		require.Len(t, promos, 1)
 		assert.Equal(t, "Bici Nayarit", promos[0].(map[string]any)["shop"].(map[string]any)["businessName"])
 		assert.Equal(t, []string{"Cadena Shimano 11v"}, titles(m), "las publicaciones van aparte de la promoción")
 
-		assert.Len(t, visitor.Search(z, "ajuste")["shopPromotions"], 1)
-		assert.Empty(t, visitor.Search(z, "llanta")["shopPromotions"], "otra búsqueda: sin promoción")
-		assert.Empty(t, visitor.Search(z, "")["shopPromotions"], "sin texto: sin promoción")
-		assert.Empty(t, visitor.Search([]int{tepic}, "cadena")["shopPromotions"], "la zona de la tienda no está filtrada")
-		assert.Empty(t, visitor.Search([]int{compostela}, "cadena")["shopPromotions"])
+		assert.Len(t, ana.Search(z, "ajuste")["shopPromotions"], 1)
+		assert.Empty(t, ana.Search(z, "llanta")["shopPromotions"], "otra búsqueda: sin promoción")
+		assert.Empty(t, ana.Search(z, "")["shopPromotions"], "sin texto: sin promoción")
+		assert.Empty(t, ana.Search([]int{tepic}, "cadena")["shopPromotions"], "la zona de la tienda no está filtrada")
+		assert.Empty(t, ana.Search([]int{compostela}, "cadena")["shopPromotions"])
 	})
 
 	t.Run("máximo 3 promociones, la activada más reciente primero", func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestUS10_Tiendas(t *testing.T) {
 			activate(t, admin, m["id"].(string))
 		}
 		e.BumpSearch()
-		promos := visitor.Search([]int{xalisco}, "cadena")["shopPromotions"].([]any)
+		promos := ana.Search([]int{xalisco}, "cadena")["shopPromotions"].([]any)
 		require.Len(t, promos, 3)
 		assert.Equal(t, "Servicio 3", promos[0].(map[string]any)["title"])
 		assert.Equal(t, "Servicio 1", promos[2].(map[string]any)["title"])
@@ -127,11 +127,13 @@ func TestUS10_Tiendas(t *testing.T) {
 
 	t.Run("vence a los 30 días por mes contratado", func(t *testing.T) {
 		e.Advance(31 * 24 * time.Hour)
+		e.Relogin(ana, "Ana") // las sesiones duran 30 días
 		e.BumpSearch()
-		promos := visitor.Search([]int{xalisco}, "cadena")["shopPromotions"].([]any)
+		promos := ana.Search([]int{xalisco}, "cadena")["shopPromotions"].([]any)
 		assert.Len(t, promos, 1, "solo sigue vigente la de 2 meses; las de 1 mes vencieron")
 		e.Advance(30 * 24 * time.Hour)
+		e.Relogin(ana, "Ana") // las sesiones duran 30 días
 		e.BumpSearch()
-		assert.Empty(t, visitor.Search([]int{xalisco}, "cadena")["shopPromotions"])
+		assert.Empty(t, ana.Search([]int{xalisco}, "cadena")["shopPromotions"])
 	})
 }

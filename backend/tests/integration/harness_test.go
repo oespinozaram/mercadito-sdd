@@ -5,17 +5,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -67,15 +70,30 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+type sentMail struct{ To, Subject, Body string }
+
+// verifySubject es el asunto del correo de verificación (spec 003). CaptureMail lo guarda aparte
+// para que las pruebas anteriores sigan contando solo los correos que conocían.
+const verifySubject = "Verifica tu correo de Mercadito Biker"
+
 // CaptureMail guarda los correos enviados para poder leer los enlaces.
 type CaptureMail struct {
-	mu   sync.Mutex
-	Sent []struct{ To, Subject, Body string }
+	mu            sync.Mutex
+	Sent          []struct{ To, Subject, Body string }
+	Verifications []sentMail
+	Fail          bool // simula que el envío falla
 }
 
 func (m *CaptureMail) Send(_ context.Context, to, subject, body string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.Fail {
+		return errors.New("535 envío rechazado (simulado)")
+	}
+	if subject == verifySubject {
+		m.Verifications = append(m.Verifications, sentMail{to, subject, body})
+		return nil
+	}
 	m.Sent = append(m.Sent, struct{ To, Subject, Body string }{to, subject, body})
 	return nil
 }
@@ -97,6 +115,31 @@ func (m *CaptureMail) LastToken(t *testing.T) string {
 	return mm[1]
 }
 
+// VerificationCount cuenta los correos de verificación enviados.
+func (m *CaptureMail) VerificationCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.Verifications)
+}
+
+// LastVerification devuelve el último correo de verificación y el token de su enlace.
+func (m *CaptureMail) LastVerification(t *testing.T) (sentMail, string) {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	require.NotEmpty(t, m.Verifications, "no se envió ningún correo de verificación")
+	last := m.Verifications[len(m.Verifications)-1]
+	mm := tokenRe.FindStringSubmatch(last.Body)
+	require.Len(t, mm, 2, "el correo no trae token")
+	return last, mm[1]
+}
+
+func (m *CaptureMail) LastVerificationToken(t *testing.T) string {
+	t.Helper()
+	_, token := m.LastVerification(t)
+	return token
+}
+
 // Env es un entorno limpio por prueba.
 type Env struct {
 	T      *testing.T
@@ -111,7 +154,13 @@ type Env struct {
 // EnvOption ajusta cómo se arma el entorno de prueba.
 type EnvOption func(*envOptions)
 
-type envOptions struct{ withoutRedis bool }
+type envOptions struct {
+	withoutRedis bool
+	uploads      string
+}
+
+// WithUploads guarda las fotos en una carpeta conocida.
+func WithUploads(dir string) EnvOption { return func(o *envOptions) { o.uploads = dir } }
 
 // WithoutRedis arma el entorno con la caché deshabilitada (Redis caído: los límites dejan pasar).
 func WithoutRedis() EnvOption { return func(o *envOptions) { o.withoutRedis = true } }
@@ -155,7 +204,11 @@ func NewEnvWithConfig(t *testing.T, cfg config.Config, opts ...EnvOption) *Env {
 	ca, err := cache.New(cacheURL)
 	require.NoError(t, err)
 
-	store, err := storage.New(t.TempDir())
+	uploads := o.uploads
+	if uploads == "" {
+		uploads = t.TempDir()
+	}
+	store, err := storage.New(uploads)
 	require.NoError(t, err)
 	e := &Env{T: t, DB: g, Cache: ca, Clock: clock.NewFake(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)),
 		Mail: &CaptureMail{}, Hub: realtime.NewHub()}
@@ -201,6 +254,14 @@ func (c *Client) do(req *http.Request) (int, []byte) {
 
 // JSON envía y recibe JSON. La respuesta se decodifica a un mapa (vacío si no hay cuerpo).
 func (c *Client) JSON(method, path string, body any) (int, map[string]any) {
+	// Las pruebas anteriores a la spec 003 registran sin confirmar la contraseña.
+	if m, ok := body.(map[string]any); ok && strings.HasPrefix(path, "/auth/register/") {
+		if _, has := m["passwordConfirm"]; !has {
+			m = maps.Clone(m)
+			m["passwordConfirm"] = m["password"]
+			body = m
+		}
+	}
 	code, raw := c.Raw(method, path, body)
 	m := map[string]any{}
 	_ = json.Unmarshal(raw, &m)
@@ -231,6 +292,10 @@ func (c *Client) List(path string) (int, []map[string]any) {
 
 // Multipart envía campos de texto y archivos (campo → lista de contenidos).
 func (c *Client) Multipart(method, path string, fields map[string]string, files map[string][][]byte) (int, map[string]any) {
+	if _, has := fields["passwordConfirm"]; !has && strings.HasPrefix(path, "/auth/register/") {
+		fields = maps.Clone(fields)
+		fields["passwordConfirm"] = fields["password"]
+	}
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	for k, v := range fields {
@@ -276,8 +341,20 @@ func (e *Env) MakeNeighbors(a, b int) {
 
 func slug(name string) string { return regexp.MustCompile(`\W+`).ReplaceAllString(name, "") }
 
-// CreateRider registra una cuenta por la API y deja la sesión iniciada en el cliente devuelto.
+// MarkVerified da por verificado el correo de una cuenta (spec 003).
+func (e *Env) MarkVerified(c *Client) {
+	require.NoError(e.T, e.DB.Exec(`UPDATE users SET email_verified_at = now() WHERE id = ?`, c.ID).Error)
+}
+
+// CreateRider registra una cuenta por la API, ya verificada, con la sesión iniciada.
 func (e *Env) CreateRider(name string, zoneID int) *Client {
+	c := e.CreateUnverifiedRider(name, zoneID)
+	e.MarkVerified(c)
+	return c
+}
+
+// CreateUnverifiedRider registra una cuenta por la API y deja la sesión iniciada en el cliente devuelto.
+func (e *Env) CreateUnverifiedRider(name string, zoneID int) *Client {
 	c := e.NewClient()
 	code, m := c.JSON("POST", "/auth/register/rider", map[string]any{
 		"email": slug(name) + "@test.mx", "password": "clave-segura-1", "displayName": name,

@@ -20,8 +20,15 @@ func (e *Env) CreateListing(c *Client, title string, priceCents int64) string {
 	return m["id"].(string)
 }
 
-// CreateShop registra una tienda por la API (queda en revisión).
+// CreateShop registra una tienda por la API, con el correo ya verificado (queda en revisión).
 func (e *Env) CreateShop(name string, zoneID int) *Client {
+	c := e.CreateUnverifiedShop(name, zoneID)
+	e.MarkVerified(c)
+	return c
+}
+
+// CreateUnverifiedShop registra una tienda por la API (queda en revisión y sin verificar).
+func (e *Env) CreateUnverifiedShop(name string, zoneID int) *Client {
 	c := e.NewClient()
 	code, m := c.Multipart("POST", "/auth/register/shop", map[string]string{
 		"email": slug(name) + "@tienda.mx", "password": "clave-segura-1", "businessName": name,

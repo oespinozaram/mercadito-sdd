@@ -27,6 +27,7 @@ type Config struct {
 	AdminEmail       string
 	AdminPassword    string
 	RateLimits       RateLimits
+	VerifyLimits     VerifyLimits
 	TrustedProxies   []string // IP o CIDR cuyo X-Forwarded-For se acepta; vacío = ninguno (FR-018)
 }
 
@@ -44,6 +45,33 @@ type RateLimits struct {
 var DefaultRateLimits = RateLimits{
 	UserPerMin: 120, AnonPerMin: 300, LoginPer15Min: 10,
 	ForgotPerHour: 20, ResetEmailPerHour: 3, RegisterPerHour: 20,
+}
+
+// VerifyLimits son los límites del correo de verificación (spec 003, FR-010 y FR-022). Van aparte de
+// RateLimits; las ventanas también son fijas.
+type VerifyLimits struct {
+	EmailPerHour int // reenvíos, por cuenta
+	IPPerHour    int // reenvíos, por IP
+	EmailsPerDay int // correos de toda la app (registros y reenvíos), cada 24 h
+}
+
+// DefaultVerifyLimits deja cuota de Gmail libre para recuperar contraseñas: como la ventana es fija,
+// en 24 horas pueden salir hasta dos veces EmailsPerDay.
+var DefaultVerifyLimits = VerifyLimits{EmailPerHour: 3, IPPerHour: 20, EmailsPerDay: 150}
+
+// WithDefaults completa con el valor por defecto cualquier campo en cero.
+func (v VerifyLimits) WithDefaults() VerifyLimits {
+	d := DefaultVerifyLimits
+	if v.EmailPerHour == 0 {
+		v.EmailPerHour = d.EmailPerHour
+	}
+	if v.IPPerHour == 0 {
+		v.IPPerHour = d.IPPerHour
+	}
+	if v.EmailsPerDay == 0 {
+		v.EmailsPerDay = d.EmailsPerDay
+	}
+	return v
 }
 
 // WithDefaults completa con el valor por defecto cualquier campo en cero, para que una Config
@@ -110,6 +138,20 @@ func loadRateLimits() (RateLimits, error) {
 		}
 	}
 	return r, nil
+}
+
+func loadVerifyLimits() (v VerifyLimits, err error) {
+	d := DefaultVerifyLimits
+	if v.EmailPerHour, err = positive("RATE_LIMIT_VERIFY_EMAIL_PER_HOUR", d.EmailPerHour); err != nil {
+		return VerifyLimits{}, err
+	}
+	if v.IPPerHour, err = positive("RATE_LIMIT_VERIFY_IP_PER_HOUR", d.IPPerHour); err != nil {
+		return VerifyLimits{}, err
+	}
+	if v.EmailsPerDay, err = positive("RATE_LIMIT_VERIFY_EMAILS_PER_DAY", d.EmailsPerDay); err != nil {
+		return VerifyLimits{}, err
+	}
+	return v, nil
 }
 
 // parseTrustedProxies acepta una lista de IP o CIDR separados por comas.
@@ -188,6 +230,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	verify, err := loadVerifyLimits()
+	if err != nil {
+		return Config{}, err
+	}
 	proxies, err := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	if err != nil {
 		return Config{}, err
@@ -206,6 +252,7 @@ func Load() (Config, error) {
 		AdminEmail:       os.Getenv("ADMIN_EMAIL"),
 		AdminPassword:    os.Getenv("ADMIN_PASSWORD"),
 		RateLimits:       limits,
+		VerifyLimits:     verify,
 		TrustedProxies:   proxies,
 	}
 	if c.DatabaseURL == "" {

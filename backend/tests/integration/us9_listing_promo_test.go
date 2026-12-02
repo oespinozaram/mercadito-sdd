@@ -14,7 +14,6 @@ func TestUS9_PromocionDePublicacion(t *testing.T) {
 	tepic := e.CreateZone("Tepic")
 	ana := e.CreateUnlockedRider("Ana", tepic)
 	beto := e.CreateUnlockedRider("Beto", tepic)
-	visitor := e.NewClient()
 
 	cadena := e.CreateListing(ana, "Cadena Shimano 11v", 45000)
 	e.Advance(time.Minute)
@@ -34,7 +33,7 @@ func TestUS9_PromocionDePublicacion(t *testing.T) {
 		assert.Equal(t, 404, code, "solo el dueño solicita")
 
 		// Antes de activarla no cambia el orden.
-		assert.Equal(t, []string{"Cadena KMC 10v", "Cadena Shimano 11v"}, titles(visitor.Search([]int{tepic}, "cadena")))
+		assert.Equal(t, []string{"Cadena KMC 10v", "Cadena Shimano 11v"}, titles(beto.Search([]int{tepic}, "cadena")))
 		_, mine := ana.List("/me/promotions")
 		require.Len(t, mine, 1)
 		assert.Equal(t, "pending", mine[0]["derivedStatus"])
@@ -46,7 +45,7 @@ func TestUS9_PromocionDePublicacion(t *testing.T) {
 		code, _ := admin.JSON("POST", "/admin/promotions/listing/"+pend[0]["id"].(string)+"/activate", nil)
 		require.Equal(t, 204, code)
 
-		m := visitor.Search([]int{tepic}, "cadena")
+		m := beto.Search([]int{tepic}, "cadena")
 		assert.Equal(t, []string{"Cadena Shimano 11v", "Cadena KMC 10v"}, titles(m))
 		assert.Equal(t, true, m["items"].([]any)[0].(map[string]any)["isPromoted"])
 
@@ -58,8 +57,9 @@ func TestUS9_PromocionDePublicacion(t *testing.T) {
 		e.Advance(30*24*time.Hour + time.Hour)
 		e.BumpSearch()
 		e.Relogin(ana, "Ana")
+		e.Relogin(beto, "Beto")
 		e.ReloginAdmin(admin)
-		assert.Equal(t, []string{"Cadena KMC 10v", "Cadena Shimano 11v"}, titles(visitor.Search([]int{tepic}, "cadena")))
+		assert.Equal(t, []string{"Cadena KMC 10v", "Cadena Shimano 11v"}, titles(beto.Search([]int{tepic}, "cadena")))
 		_, mine := ana.List("/me/promotions")
 		assert.Equal(t, "expired", mine[0]["derivedStatus"])
 		_, exp := admin.List("/admin/promotions?status=expired")

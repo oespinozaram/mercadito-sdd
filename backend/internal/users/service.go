@@ -50,12 +50,14 @@ type PublicUser struct {
 	LogoURL          string    `json:"logoUrl,omitempty"`
 }
 
-// Me es la vista privada de la propia cuenta.
+// Me es la vista privada de la propia cuenta. EmailVerified siempre llega a la propia cuenta; la
+// ficha del administrador, que reutiliza Me, lo quita (spec 003, FR-021).
 type Me struct {
 	ID               uuid.UUID      `json:"id"`
 	Email            string         `json:"email"`
 	Role             string         `json:"role"`
 	Status           string         `json:"status"`
+	EmailVerified    *bool          `json:"emailVerified,omitempty"`
 	Zone             *ZoneRef       `json:"zone,omitempty"`
 	UnlockStatus     string         `json:"unlockStatus,omitempty"`
 	EndorsementCount *int           `json:"endorsementCount,omitempty"`
@@ -80,26 +82,28 @@ func CheckLen(field, v string, min, max int, label string) (string, error) {
 }
 
 type row struct {
-	ID           uuid.UUID
-	Email        string
-	Role         string
-	Status       string
-	ZoneID       *int
-	ZoneName     *string
-	UnlockStatus string
-	DisplayName  *string
-	Label        *string
-	Phone        *string
-	PhotoPath    *string
-	BusinessName *string
-	Address      *string
-	ShopPhone    *string
-	LogoPath     *string
+	ID            uuid.UUID
+	Email         string
+	Role          string
+	Status        string
+	EmailVerified bool
+	ZoneID        *int
+	ZoneName      *string
+	UnlockStatus  string
+	DisplayName   *string
+	Label         *string
+	Phone         *string
+	PhotoPath     *string
+	BusinessName  *string
+	Address       *string
+	ShopPhone     *string
+	LogoPath      *string
 }
 
 func (s *Service) loadRow(ctx context.Context, id uuid.UUID) (*row, error) {
 	var r row
 	res := s.DB.WithContext(ctx).Raw(`SELECT u.id, u.email::text AS email, u.role::text AS role, u.status::text AS status,
+		(u.role = 'admin' OR u.email_verified_at IS NOT NULL) AS email_verified,
 		u.zone_id, z.name AS zone_name, u.unlock_status::text AS unlock_status,
 		rp.display_name, rp.label::text AS label, rp.phone, rp.photo_path,
 		sp.business_name, sp.address, sp.phone AS shop_phone, sp.logo_path
@@ -138,7 +142,7 @@ func (s *Service) Me(ctx context.Context, id uuid.UUID) (*Me, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Me{ID: r.ID, Email: r.Email, Role: r.Role, Status: r.Status}
+	m := &Me{ID: r.ID, Email: r.Email, Role: r.Role, Status: r.Status, EmailVerified: &r.EmailVerified}
 	if r.ZoneID != nil {
 		m.Zone = &ZoneRef{ID: *r.ZoneID, Name: deref(r.ZoneName)}
 	}

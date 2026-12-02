@@ -27,6 +27,9 @@ type Principal struct {
 	Status       string // active | pending_review | rejected | suspended
 	UnlockStatus string
 	ZoneID       int
+	// EmailVerified da el uso completo de la app; siempre es verdadero para administradores
+	// (spec 003, FR-013 a FR-017).
+	EmailVerified bool
 }
 
 func (p *Principal) IsUnlocked() bool {
@@ -89,13 +92,14 @@ func (s *Sessions) DeleteAllFor(userID uuid.UUID) error {
 }
 
 type principalRow struct {
-	ID           uuid.UUID
-	Role         string
-	Status       string
-	UnlockStatus string
-	ZoneID       *int
-	SessionID    uuid.UUID
-	ExpiresAt    time.Time
+	ID            uuid.UUID
+	Role          string
+	Status        string
+	UnlockStatus  string
+	ZoneID        *int
+	SessionID     uuid.UUID
+	ExpiresAt     time.Time
+	EmailVerified bool
 }
 
 // Lookup resuelve el principal a partir de la cookie; devuelve nil si no hay sesión válida.
@@ -107,7 +111,8 @@ func (s *Sessions) Lookup(c *gin.Context) *Principal {
 	now := s.Clock.Now()
 	var r principalRow
 	res := s.DB.Raw(`SELECT u.id, u.role::text AS role, u.status::text AS status, u.unlock_status::text AS unlock_status,
-		u.zone_id, s.id AS session_id, s.expires_at
+		u.zone_id, s.id AS session_id, s.expires_at,
+		(u.role = 'admin' OR u.email_verified_at IS NOT NULL) AS email_verified
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, hashToken(tok), now).Scan(&r)
 	if res.Error != nil || res.RowsAffected == 0 || r.Status == "suspended" {
@@ -117,7 +122,7 @@ func (s *Sessions) Lookup(c *gin.Context) *Principal {
 	if r.ExpiresAt.Before(now.Add(SessionTTL - time.Hour)) {
 		s.DB.Exec(`UPDATE sessions SET expires_at = ?, updated_at = now() WHERE id = ?`, now.Add(SessionTTL), r.SessionID)
 	}
-	p := &Principal{ID: r.ID, Role: r.Role, Status: r.Status, UnlockStatus: r.UnlockStatus}
+	p := &Principal{ID: r.ID, Role: r.Role, Status: r.Status, UnlockStatus: r.UnlockStatus, EmailVerified: r.EmailVerified}
 	if r.ZoneID != nil {
 		p.ZoneID = *r.ZoneID
 	}
@@ -146,6 +151,19 @@ func RequireSession() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if Current(c) == nil {
 			Fail(c, Err("AUTH_REQUIRED"))
+			return
+		}
+		c.Next()
+	}
+}
+
+// RequireVerified bloquea a quien tiene sesión con el correo sin verificar (spec 003, FR-014). Sin
+// sesión deja pasar: donde hace falta sesión, RequireSession va antes; en las rutas públicas de
+// perfil, el visitante sigue entrando.
+func RequireVerified() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if p := Current(c); p != nil && !p.EmailVerified {
+			Fail(c, Err("EMAIL_NOT_VERIFIED"))
 			return
 		}
 		c.Next()

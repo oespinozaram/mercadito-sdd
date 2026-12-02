@@ -170,6 +170,10 @@ func ServeWS(sessions *httpx.Sessions, hub *realtime.Hub) gin.HandlerFunc {
 			c.Status(http.StatusUnauthorized)
 			return
 		}
+		if !p.EmailVerified {
+			httpx.Fail(c, httpx.Err("EMAIL_NOT_VERIFIED"))
+			return
+		}
 		ws, err := websocket.Accept(c.Writer, c.Request, nil) // verifica Origin: solo el propio dominio
 		if err != nil {
 			return

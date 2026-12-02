@@ -97,7 +97,7 @@ func TestUS6_Avales(t *testing.T) {
 	t.Run("el aval se ve en el perfil público y en la publicación", func(t *testing.T) {
 		_, p := visitor.JSON("GET", "/users/"+eli.ID.String(), nil)
 		assert.EqualValues(t, 3, p["endorsementCount"])
-		code, ls := visitor.JSON("GET", "/listings?zones=1", nil)
+		code, ls := beto.JSON("GET", "/listings?zones=1", nil)
 		require.Equal(t, 200, code)
 		first := ls["items"].([]any)[0].(map[string]any)["id"].(string)
 		_, d := visitor.JSON("GET", "/listings/"+first, nil)

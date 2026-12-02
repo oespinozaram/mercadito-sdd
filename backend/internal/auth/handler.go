@@ -19,9 +19,11 @@ type Handler struct {
 	Sessions *httpx.Sessions
 	Cache    *cache.Cache
 	Limits   config.RateLimits
+	Verify   config.VerifyLimits
 }
 
-func (h *Handler) Register(public, session *gin.RouterGroup) {
+// Register monta las rutas. account exige sesión, pero no correo verificado.
+func (h *Handler) Register(public, account *gin.RouterGroup) {
 	// Registro: un solo contador por IP para ciclista y tienda (rl:register:{ip}, FR-012).
 	register := httpx.RateLimitIP(h.Cache, "register", h.Limits.RegisterPerHour, time.Hour)
 	public.POST("/auth/register/rider", register, h.registerRider)
@@ -29,8 +31,10 @@ func (h *Handler) Register(public, session *gin.RouterGroup) {
 	public.POST("/auth/login", h.login) // límite por IP + correo dentro del handler (FR-010)
 	public.POST("/auth/password/forgot", httpx.RateLimitIP(h.Cache, "forgot", h.Limits.ForgotPerHour, time.Hour), h.forgot)
 	public.POST("/auth/password/reset", h.reset)
-	session.POST("/auth/logout", h.logout)
-	session.GET("/auth/me", h.me)
+	public.POST("/auth/verification/confirm", h.confirmEmail)
+	account.POST("/auth/verification/resend", h.resendVerification)
+	account.POST("/auth/logout", h.logout)
+	account.GET("/auth/me", h.me)
 }
 
 func (h *Handler) respondMe(c *gin.Context, code int, id uuid.UUID) {
@@ -62,7 +66,7 @@ func (h *Handler) registerRider(c *gin.Context) {
 
 func (h *Handler) registerShop(c *gin.Context) {
 	in := ShopInput{
-		Email: c.PostForm("email"), Password: c.PostForm("password"), BusinessName: c.PostForm("businessName"),
+		Email: c.PostForm("email"), Password: c.PostForm("password"), PasswordConfirm: c.PostForm("passwordConfirm"), BusinessName: c.PostForm("businessName"),
 		Address: c.PostForm("address"), Phone: c.PostForm("phone"),
 	}
 	z, err := strconv.Atoi(c.PostForm("zoneId"))
@@ -141,6 +145,46 @@ func (h *Handler) forgot(c *gin.Context) {
 		c.Error(err) //nolint:errcheck // se registra, pero la respuesta no revela nada
 	}
 	c.Status(http.StatusAccepted)
+}
+
+// confirmEmail no pide sesión: basta el enlace y el botón (spec 003, FR-008).
+func (h *Handler) confirmEmail(c *gin.Context) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, httpx.Err("VALIDATION"))
+		return
+	}
+	already, err := h.Svc.ConfirmEmail(c.Request.Context(), in.Token)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"alreadyVerified": already})
+}
+
+// resendVerification evalúa los límites de lo particular a lo general: así una persona insistente no
+// gasta el de su red, ni una red el de toda la app (spec 003, research.md §7).
+func (h *Handler) resendVerification(c *gin.Context) {
+	p := httpx.Current(c)
+	if p.EmailVerified {
+		httpx.NoContent(c)
+		return
+	}
+	if !httpx.Limit(c, h.Cache, "rl:verify:"+p.ID.String(), h.Verify.EmailPerHour, time.Hour) ||
+		!httpx.Limit(c, h.Cache, "rl:verify-ip:"+c.ClientIP(), h.Verify.IPPerHour, time.Hour) {
+		return
+	}
+	if !httpx.Limit(c, h.Cache, verifyDayKey, h.Verify.EmailsPerDay, verifyDayWindow) {
+		warnVerifyDayReached()
+		return
+	}
+	if err := h.Svc.ResendVerification(c.Request.Context(), p.ID); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
 }
 
 func (h *Handler) reset(c *gin.Context) {

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { get } from '../api/client'
 import { RateLimitNotice } from './RateLimitNotice'
+import { VerifyEmailBanner } from './VerifyEmailBanner'
 
 interface Item {
   to: string
@@ -15,9 +16,10 @@ interface Item {
 
 export function AppLayout() {
   const { me } = useSession()
-  useRealtime(!!me)
-  const unread = useUnreadCount(!!me)
-  const pending = useQuery({ queryKey: ['pending-ratings'], queryFn: () => get<unknown[]>('/me/pending-ratings'), enabled: !!me })
+  const verified = !!me?.emailVerified
+  useRealtime(verified)
+  const unread = useUnreadCount(verified)
+  const pending = useQuery({ queryKey: ['pending-ratings'], queryFn: () => get<unknown[]>('/me/pending-ratings'), enabled: verified })
   const items: Item[] = [{ to: '/', label: 'Explorar', icon: '🔍' }]
   if (me?.role !== 'shop' && me?.role !== 'admin') items.push({ to: '/publicar', label: 'Publicar', icon: '➕' })
   if (me) items.push({ to: '/mensajes', label: 'Mensajes', icon: '💬', badge: unread })
@@ -55,6 +57,8 @@ export function AppLayout() {
           </p>
         )}
       </header>
+
+      {me && !verified && <VerifyEmailBanner email={me.email} />}
 
       <RateLimitNotice />
 

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 
 const H = { 'X-Requested-With': 'mercadito' }
@@ -10,6 +11,20 @@ async function noHorizontalScroll(page: Page) {
   expect(overflow, 'no debe haber desplazamiento horizontal').toBeLessThanOrEqual(0)
 }
 
+// Verifica la cuenta sin abrir el correo (spec 003, research.md §13). Exige COMPOSE_PROJECT_NAME para no
+// tocar por error la base del proyecto por defecto.
+function markVerified(email: string) {
+  if (!process.env.COMPOSE_PROJECT_NAME) throw new Error('Define COMPOSE_PROJECT_NAME con el proyecto de Compose de pruebas')
+  if (!/^[a-z0-9@.-]+$/.test(email)) throw new Error(`Correo de prueba inesperado: ${email}`)
+  const sql = `UPDATE users SET email_verified_at = now() WHERE email = '${email}'`
+  const out = execFileSync(
+    'docker',
+    ['compose', '-f', '../deploy/docker-compose.yml', 'exec', '-T', 'postgres', 'sh', '-c', 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$0"', sql],
+    { encoding: 'utf8' },
+  )
+  expect(out.trim(), `no se encontró la cuenta ${email} en ${process.env.COMPOSE_PROJECT_NAME}`).toBe('UPDATE 1')
+}
+
 async function register(browser: Browser, name: string, zone: string, email: string) {
   const { viewport, isMobile, hasTouch, baseURL, locale, timezoneId } = test.info().project.use
   const ctx = await browser.newContext({ viewport, isMobile, hasTouch, baseURL, locale, timezoneId })
@@ -19,8 +34,13 @@ async function register(browser: Browser, name: string, zone: string, email: str
   await page.getByLabel('Mi zona').selectOption({ label: zone })
   await page.getByLabel('Correo electrónico').fill(email)
   await page.getByLabel('Teléfono de contacto').fill('3111234567')
-  await page.getByLabel('Contraseña').fill('clave-segura-1')
+  await page.getByLabel('Contraseña', { exact: true }).fill('clave-segura-1')
+  await page.getByLabel('Confirmar contraseña').fill('clave-segura-1')
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
+  await expect(page.getByRole('heading', { name: 'Revisa tu correo' })).toBeVisible()
+  await noHorizontalScroll(page)
+  markVerified(email)
+  await page.goto('/')
   await expect(page.getByRole('search')).toBeVisible()
   return { ctx, page }
 }
@@ -124,7 +144,8 @@ test('el visitante sin sesión explora, pero se le pide iniciar sesión para esc
   const stamp = Date.now().toString(36)
   await adminSetup(request, `E2E V ${stamp}`)
   await page.goto('/')
-  await expect(page.getByText('Elige tus zonas para ver publicaciones')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Crea tu cuenta' })).toBeVisible()
+  await expect(page.getByRole('search')).toHaveCount(0)
   await noHorizontalScroll(page)
   await page.goto('/registro')
   await expect(page.getByRole('heading', { name: 'Crea tu cuenta' })).toBeVisible()

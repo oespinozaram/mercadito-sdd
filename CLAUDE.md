@@ -12,12 +12,17 @@ piezas de bicicleta de segunda mano, con confianza basada en avales y calificaci
 - **Despliegue**: una sola imagen (frontend embebido con `go:embed`), un dominio, sin CORS, cookie
   de sesión HttpOnly. `docker compose` con app + postgres + redis (+ Caddy en perfil `vps`).
   Una sola instancia: el chat usa un hub en memoria; los mensajes van por REST y el WS solo notifica.
-- **Correo**: solo restablecer contraseña, por Gmail con contraseña de aplicación
+- **Correo**: restablecer contraseña y verificar la cuenta (spec 003), por Gmail con contraseña de aplicación
   (`GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`), enviado en segundo plano. Sin Gmail y con
   `APP_ENV=development`, el correo se escribe en el registro.
 - **Límites**: ventana fija en Redis (`rl:*`). General: 120/min por cuenta, 300/min por IP, en todo
   `/api/*` y `/ws`. Login: 10/15 min por IP+correo. Recuperar: 20/h por IP y 3/h por correo.
-  Registro: 20/h por IP. La IP real solo se lee de `TRUSTED_PROXIES`.
+  Registro: 20/h por IP. Verificación: reenvíos 3/h por cuenta y 20/h por IP, y 150 correos cada 24 h
+  en toda la app (`config.VerifyLimits`). La IP real solo se lee de `TRUSTED_PROXIES`.
+
+- **Cuentas**: nacen sin verificar (`users.email_verified_at`). Sin verificar solo ven el listado y el
+  detalle; buscar y filtrar exige cuenta verificada, también para el visitante. Toda ruta del grupo
+  `session` lleva `RequireVerified`; las excepciones van en `account` (`internal/app`).
 
 ## Arrancar y probar en local
 - Todo en Docker: `cp deploy/.env.example deploy/.env` y luego
@@ -27,7 +32,9 @@ piezas de bicicleta de segunda mano, con confianza basada en avales y calificaci
   (:8080) y `cd frontend && npm run dev` (:5173, con proxy a :8080).
 - Pruebas: `cd backend && go test ./...` (integración con testcontainers: **requiere Docker**) ·
   `cd frontend && npm test` (ejecutar desde `C:\…` con mayúscula; con `c:\` Vitest falla) ·
-  e2e: `npx playwright test` contra la app levantada, con `E2E_ADMIN_EMAIL` y `E2E_ADMIN_PASSWORD`.
+  e2e: `npx playwright test` contra la app levantada, con `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` y
+  `COMPOSE_PROJECT_NAME`. **Solo en un proyecto de Compose aparte y con Gmail vacío** (registran correos
+  `@e2e.mx`); ver `specs/003-account-verification/research.md` §13.
 
 ## Convenciones
 - Flujo spec-first con Spec Kit: `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` →

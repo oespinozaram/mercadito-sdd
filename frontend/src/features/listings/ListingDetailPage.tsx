@@ -40,6 +40,13 @@ export function ListingDetailPage() {
         </Button>
       )
     }
+    if (!me.emailVerified) {
+      return (
+        <Button block onClick={() => nav('/verifica-tu-correo')}>
+          Verifica tu correo para escribir al vendedor
+        </Button>
+      )
+    }
     if (d.viewer.conversationId && !closed) {
       return <Button block onClick={() => nav(`/mensajes/${d.viewer.conversationId}`)}>Ir a mi conversación</Button>
     }

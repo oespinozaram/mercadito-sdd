@@ -19,7 +19,7 @@ func TestUS5_CicloDeVida(t *testing.T) {
 	_, cb := beto.JSON("POST", "/listings/"+id+"/conversations", nil)
 	conv := cb["id"].(string)
 
-	inSearch := func() bool { return len(titles(visitor.Search([]int{tepic}, "cadena"))) == 1 }
+	inSearch := func() bool { return len(titles(beto.Search([]int{tepic}, "cadena"))) == 1 }
 	require.True(t, inSearch())
 
 	t.Run("apartar: sale de la búsqueda, no admite chats nuevos y los existentes siguen", func(t *testing.T) {

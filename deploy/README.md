@@ -27,7 +27,7 @@ En producción: `APP_ENV=production`, `SESSION_SECURE=true`, `GMAIL_ADDRESS` y `
 
 ## Correo con Gmail
 
-La app envía un solo tipo de correo: el de restablecer la contraseña. Lo envía desde una cuenta de Gmail del proyecto usando una **contraseña de aplicación**: una clave de 16 letras que Google genera solo para esta app. No es la contraseña normal de la cuenta.
+La app envía dos tipos de correo: el de verificar la cuenta al registrarse y el de restablecer la contraseña. Los envía desde una cuenta de Gmail del proyecto usando una **contraseña de aplicación**: una clave de 16 letras que Google genera solo para esta app. No es la contraseña normal de la cuenta.
 
 1. **Activa la verificación en dos pasos** en la cuenta de Gmail del proyecto (<https://myaccount.google.com/security>). Sin ella, Google no deja crear contraseñas de aplicación.
 2. Abre <https://myaccount.google.com/apppasswords>.
@@ -52,6 +52,9 @@ La app envía un solo tipo de correo: el de restablecer la contraseña. Lo enví
 | `Gmail rechazó el envío por cuota diaria…` | La cuenta superó su límite diario de envíos. Se normaliza solo al día siguiente. |
 | `No se pudo conectar con Gmail…` | Problema de red, o el proveedor del servidor bloquea el puerto 587. |
 | `GMAIL_APP_PASSWORD no tiene los 16 caracteres…` | Probablemente se copió incompleta. Vuelve a copiarla. |
+| `se alcanzó el tope diario de correos de verificación…` | Se enviaron todos los correos de verificación permitidos en 24 horas. Las cuentas nuevas se crean, pero no reciben su correo hasta que termine la ventana y pidan el reenvío. Recuperar la contraseña sigue funcionando. |
+
+**Elige el tope según la cuota de tu cuenta.** `RATE_LIMIT_VERIFY_EMAILS_PER_DAY` (150 por defecto) limita los correos de verificación cada 24 horas. Como la ventana es fija, en 24 horas pueden salir hasta **dos topes**: con 150 son 300, y de una cuota de 500 quedan unos 200 para recuperar contraseñas. Confirma la cuota de tu cuenta de Gmail y ajústalo si es otra.
 | `Las variables SMTP_* ya no se usan…` | Borra esas líneas de tu `.env`. |
 
 En estos avisos **nunca** aparecen la contraseña de aplicación, el destinatario ni el contenido del correo.

@@ -148,7 +148,7 @@ type Handler struct{ Svc *Service }
 func (h *Handler) Register(public, session *gin.RouterGroup) {
 	session.GET("/me/pending-ratings", h.pending)
 	session.POST("/listings/:id/ratings", h.create)
-	public.GET("/users/:id/ratings", h.list)
+	public.GET("/users/:id/ratings", httpx.RequireVerified(), h.list)
 }
 
 func (h *Handler) pending(c *gin.Context) {

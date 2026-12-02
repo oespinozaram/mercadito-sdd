@@ -112,6 +112,7 @@ func (s *Service) Detail(ctx context.Context, id uuid.UUID) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
+	me.EmailVerified = nil // solo lo ve la propia cuenta (spec 003, FR-021)
 	db := s.DB.WithContext(ctx)
 	var listings, purchases []listingRow
 	db.Raw(`SELECT id, title, price_cents, status::text AS status, moderation_hidden, published_at FROM listings WHERE seller_id = ? ORDER BY published_at DESC`, id).Scan(&listings)
