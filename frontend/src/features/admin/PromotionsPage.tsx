@@ -30,7 +30,8 @@ export function PromotionsPage() {
         {q.data?.map((p) => (
           <li key={p.id} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
+              {p.imageUrl && <img src={p.imageUrl} alt={`Imagen de la promoción ${p.title}`} className="h-16 w-16 shrink-0 rounded-lg object-cover" />}
+              <div className="min-w-0 flex-1">
                 <p className="font-semibold">{p.title}</p>
                 <p className="text-slate-600">{p.owner} · {p.type === 'shop' ? `Tienda, ${p.months} ${p.months === 1 ? 'mes' : 'meses'}` : 'Publicación, 30 días'} · {formatMXN(p.totalCents)}</p>
                 {p.endsAt && <p className="text-xs text-slate-500">Hasta el {formatDate(p.endsAt)}</p>}

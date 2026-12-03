@@ -183,18 +183,31 @@ type Item struct {
 	ActivatedAt   *time.Time `json:"activatedAt"`
 	EndsAt        *time.Time `json:"endsAt"`
 	CreatedAt     time.Time  `json:"createdAt"`
+	ImagePath     string     `json:"-"`
+	ImageURL      string     `json:"imageUrl,omitempty"` // solo las de tienda llevan imagen propia
+}
+
+// withImages convierte la ruta guardada de la imagen en su URL pública.
+func withImages(items []Item) []Item {
+	if items == nil {
+		return []Item{}
+	}
+	for i := range items {
+		items[i].ImageURL = storage.URL(items[i].ImagePath)
+	}
+	return items
 }
 
 const itemsSQL = `
 	SELECT x.* FROM (
 		SELECT sp.id, 'shop' AS type, sp.title, coalesce(sh.business_name, '') AS owner, sp.status::text AS status,
 			CASE WHEN sp.status = 'active' AND sp.ends_at <= @now THEN 'expired' ELSE sp.status::text END AS derived_status,
-			sp.total_cents, sp.months::int AS months, sp.activated_at, sp.ends_at, sp.created_at, sp.shop_id AS owner_id
+			sp.total_cents, sp.months::int AS months, sp.activated_at, sp.ends_at, sp.created_at, sp.shop_id AS owner_id, sp.image_path
 		FROM shop_promotions sp LEFT JOIN shop_profiles sh ON sh.user_id = sp.shop_id
 		UNION ALL
 		SELECT lp.id, 'listing', l.title, coalesce(rp.display_name, ''), lp.status::text,
 			CASE WHEN lp.status = 'active' AND lp.ends_at <= @now THEN 'expired' ELSE lp.status::text END,
-			lp.price_cents, 1, lp.activated_at, lp.ends_at, lp.created_at, l.seller_id
+			lp.price_cents, 1, lp.activated_at, lp.ends_at, lp.created_at, l.seller_id, ''
 		FROM listing_promotions lp JOIN listings l ON l.id = lp.listing_id LEFT JOIN rider_profiles rp ON rp.user_id = l.seller_id
 	) x `
 
@@ -202,10 +215,7 @@ const itemsSQL = `
 func (s *Service) Mine(ctx context.Context, me uuid.UUID) ([]Item, error) {
 	var out []Item
 	err := s.DB.WithContext(ctx).Raw(itemsSQL+`WHERE x.owner_id = @me ORDER BY x.created_at DESC`, map[string]any{"now": s.Clock.Now(), "me": me}).Scan(&out).Error
-	if out == nil {
-		out = []Item{}
-	}
-	return out, err
+	return withImages(out), err
 }
 
 // AdminList filtra por tipo y estado derivado (pending, active, expired, rejected).
@@ -221,10 +231,7 @@ func (s *Service) AdminList(ctx context.Context, kind, status string) ([]Item, e
 	}
 	var out []Item
 	err := s.DB.WithContext(ctx).Raw(q+` ORDER BY x.created_at DESC LIMIT 200`, args).Scan(&out).Error
-	if out == nil {
-		out = []Item{}
-	}
-	return out, err
+	return withImages(out), err
 }
 
 type ShopPromoCard struct {

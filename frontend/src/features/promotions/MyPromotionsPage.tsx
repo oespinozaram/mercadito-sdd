@@ -18,6 +18,8 @@ export interface PromoItem {
   months: number
   activatedAt: string | null
   endsAt: string | null
+  /** Solo las promociones de tienda traen imagen propia. */
+  imageUrl?: string
 }
 
 export const PROMO_LABEL: Record<string, { text: string; tone: 'amber' | 'green' | 'slate' | 'red' }> = {
@@ -37,13 +39,16 @@ function List() {
       {q.data?.length === 0 && <EmptyState title="Todavía no tienes promociones">Promociona una de tus publicaciones desde su detalle.</EmptyState>}
       <ul className="space-y-2">
         {q.data?.map((p) => (
-          <li key={p.id} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold">{p.title}</p>
-              <Badge tone={PROMO_LABEL[p.derivedStatus].tone}>{PROMO_LABEL[p.derivedStatus].text}</Badge>
+          <li key={p.id} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+            {p.imageUrl && <img src={p.imageUrl} alt={`Imagen de la promoción ${p.title}`} className="h-16 w-16 shrink-0 rounded-lg object-cover" />}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold">{p.title}</p>
+                <Badge tone={PROMO_LABEL[p.derivedStatus].tone}>{PROMO_LABEL[p.derivedStatus].text}</Badge>
+              </div>
+              <p className="text-slate-600">{p.type === 'shop' ? `Tienda · ${p.months} ${p.months === 1 ? 'mes' : 'meses'}` : 'Publicación · 30 días'} · {formatMXN(p.totalCents)}</p>
+              {p.endsAt && <p className="text-xs text-slate-500">{p.derivedStatus === 'expired' ? 'Venció' : 'Vigente hasta'} el {formatDate(p.endsAt)}</p>}
             </div>
-            <p className="text-slate-600">{p.type === 'shop' ? `Tienda · ${p.months} ${p.months === 1 ? 'mes' : 'meses'}` : 'Publicación · 30 días'} · {formatMXN(p.totalCents)}</p>
-            {p.endsAt && <p className="text-xs text-slate-500">{p.derivedStatus === 'expired' ? 'Venció' : 'Vigente hasta'} el {formatDate(p.endsAt)}</p>}
           </li>
         ))}
       </ul>
